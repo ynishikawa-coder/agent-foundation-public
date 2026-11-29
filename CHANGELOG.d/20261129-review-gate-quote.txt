@@ -1,0 +1,1 @@
+- 直した: レビューの関所（checker の review_gate.py）と公開の repo の見回り（public-guard の patrol.py）が、GitHub の URL に入れる枝の名・file の path・番号を、組む口 1 つで区切りごとに 1 回だけ符号化する。base の枝の名が日本語（や `/`・`#` を含む）の PR で、関所が 'ascii' codec の誤りで止まらなくなる。判定の中身は変えない（土台の中だけ）。
