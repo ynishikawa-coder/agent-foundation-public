@@ -42,6 +42,7 @@ import tarfile
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -240,6 +241,14 @@ def decide(pr: dict, required: list[str] | None, states: dict[str, str], comment
     return "入ってよい", []
 
 
+def _api(repo: str, tail: str = "", *parts) -> str:
+    """GitHub の REST の path を組む唯一の口。repo・枝の名・SHA・番号など外から来た文字列は、ここで 1 回だけ
+    path の 1 区切りとして符号化する（日本語・`/`・`#` を含む枝の名でも、URL が ASCII の正しい形になる）。
+    tail は `%s` だけで書く（区切りの中身は全部 parts で渡し、tail に直に埋めない）。"""
+    seg = lambda v: urllib.parse.quote(str(v), safe="")
+    return "/repos/" + "/".join(seg(p) for p in repo.split("/")) + tail % tuple(seg(v) for v in parts)
+
+
 def _get(path: str, token: str):
     url = path if path.startswith("http") else API + path
     hdr = {"Accept": "application/vnd.github+json", "User-Agent": "af-review-gate"}
@@ -272,7 +281,7 @@ def _pages(path: str, token: str, key: str = "") -> list:
 def _rules(repo: str, branch: str, token: str):
     """必須の検査の名の並び。無料のプランで rules を持てない repo は PLAN_NONE（他の 403 は読めないとして上げる）。"""
     try:
-        rules = _get("/repos/%s/rules/branches/%s" % (repo, branch), token)
+        rules = _get(_api(repo, "/rules/branches/%s", branch), token)
         if not isinstance(rules, list):
             raise ValueError("GitHub の必須検査の決まりが一覧でない")
         return required_contexts(rules)
@@ -283,27 +292,27 @@ def _rules(repo: str, branch: str, token: str):
 
 
 def read_facts(repo: str, number: int, token: str, wait=time.sleep, *, ci_after_merge=False):
-    pr = _get("/repos/%s/pulls/%d" % (repo, number), token)
+    pr = _get(_api(repo, "/pulls/%s", number), token)
     for i in range(UNKNOWN_TRIES):
         if (pr.get("mergeable_state") or "unknown") != "unknown" or i == UNKNOWN_TRIES - 1:
             break
         wait(3)
-        pr = _get("/repos/%s/pulls/%d" % (repo, number), token)
+        pr = _get(_api(repo, "/pulls/%s", number), token)
     head = pr["head"]["sha"]
     required = _rules(repo, pr["base"]["ref"], token)
     if required == []:   # 積んだ PR（base が別の枝）は最後に既定の枝へ入る＝既定の枝の必須の検査で見る
-        default = _get("/repos/%s" % repo, token).get("default_branch") or ""
+        default = _get(_api(repo), token).get("default_branch") or ""
         if default and default != pr["base"]["ref"]:
             required = _rules(repo, default, token)
-    runs = _pages("/repos/%s/commits/%s/check-runs" % (repo, head), token, key="check_runs")
-    statuses = _pages("/repos/%s/commits/%s/statuses" % (repo, head), token)
-    comments = _pages("/repos/%s/issues/%d/comments" % (repo, number), token)
+    runs = _pages(_api(repo, "/commits/%s/check-runs", head), token, key="check_runs")
+    statuses = _pages(_api(repo, "/commits/%s/statuses", head), token)
+    comments = _pages(_api(repo, "/issues/%s/comments", number), token)
     # 先端の workflow の走り: 同じ workflow を走らせ直した新しい suite で古い suite の結果を上書きするのに使う
     # 読めない鍵（Actions を読む権限が無い）の時、必須の検査が在れば走りを束ねず suite ごとに数える（赤を残す向き）。
     # PLAN_NONE は走りそのものを照らすので、読めない時は今までどおり上げる。
     all_runs = required is PLAN_NONE or (required == [] and ci_after_merge)
     try:
-        wruns = _pages("/repos/%s/actions/runs?head_sha=%s" % (repo, head), token, key="workflow_runs")
+        wruns = _pages(_api(repo, "/actions/runs?head_sha=%s", head), token, key="workflow_runs")
     except urllib.error.HTTPError as e:
         if all_runs or e.code not in (403, 404):
             raise

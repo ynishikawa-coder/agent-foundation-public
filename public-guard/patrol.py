@@ -23,6 +23,7 @@ import json
 import os
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -36,6 +37,21 @@ CHECK = W.CHECK
 FOUNDATION_CHECKS = (CHECK, "plugin-smoke")
 REF = "main"
 ISSUE_TITLE = "公開の検査の見回り"
+
+
+class FilePath(str):
+    """repo の中の file の path（`/` は区切りのまま残し、区切りの中身だけを符号化する）。"""
+
+
+def seg(v) -> str:
+    """外から来た文字列（持ち主・repo・枝の名・SHA・番号・file の path）を URL の 1 区切りとして 1 回だけ符号化する。"""
+    return urllib.parse.quote(str(v), safe="/" if isinstance(v, FilePath) else "")
+
+
+def api(full: str, tail: str = "", *parts) -> str:
+    """GitHub の REST の repo の path を組む唯一の口（日本語・`/`・`#` を含む枝の名でも ASCII の正しい URL になる）。
+    tail は `%s` だけで書き、区切りの中身は全部 parts で渡す（tail に直に埋めない）。"""
+    return "/repos/" + "/".join(seg(p) for p in full.split("/")) + tail % tuple(seg(v) for v in parts)
 
 
 class GitHub:
@@ -78,16 +94,16 @@ class GitHub:
 ROOT_CAUSE = "直し: 1 つずつ直すだけで済ませず、意図（公開の repo が全部、公開の検査を main で通す）とのずれから入り、外れる形になった原因を細目 §3「まず構造を疑う」で探して直す"
 
 def public_repos(gh: GitHub, owner: str) -> list[dict]:
-    return [r for r in gh.pages(f"/users/{owner}/repos?type=owner")
+    return [r for r in gh.pages(f"/users/{seg(owner)}/repos?type=owner")
             if not r.get("private") and not r.get("archived")]
 
 
 def workflow_texts(gh: GitHub, full: str, branch: str) -> list[str]:
-    items = gh.get(f"/repos/{full}/contents/.github/workflows?ref={branch}") or []
+    items = gh.get(api(full, "/contents/.github/workflows?ref=%s", branch)) or []
     out = []
     for it in items if isinstance(items, list) else []:
         if it.get("type") == "file" and it["name"].endswith((".yml", ".yaml")):
-            f = gh.get(f"/repos/{full}/contents/{it['path']}?ref={branch}") or {}
+            f = gh.get(api(full, "/contents/%s?ref=%s", FilePath(it["path"]), branch)) or {}
             out.append(base64.b64decode(f.get("content", "")).decode("utf-8", "replace"))
     return out
 
@@ -95,11 +111,11 @@ def workflow_texts(gh: GitHub, full: str, branch: str) -> list[str]:
 def required_checks(gh: GitHub, full: str, branch: str) -> set[str]:
     """既定の枝で必須の検査の名（枝の保護と ruleset の両方から）。"""
     names = set()
-    b = gh.get(f"/repos/{full}/branches/{branch}") or {}
+    b = gh.get(api(full, "/branches/%s", branch)) or {}
     rsc = (b.get("protection") or {}).get("required_status_checks") or {}
     names |= set(rsc.get("contexts") or [])
     names |= {c.get("context") for c in rsc.get("checks") or [] if c.get("context")}
-    for rule in gh.get(f"/repos/{full}/rules/branches/{branch}") or []:
+    for rule in gh.get(api(full, "/rules/branches/%s", branch)) or []:
         if rule.get("type") == "required_status_checks":
             for c in (rule.get("parameters") or {}).get("required_status_checks") or []:
                 if c.get("context"):
@@ -141,10 +157,10 @@ def fixing_prs(gh: GitHub, full: str) -> list[dict]:
     外れを出すだけでは読む者がいない（直しの PR がレビューを通ったまま合流されず、見回りが赤のまま続いた）。
     見回りの赤と issue に「次の手＝この PR の合流」を名指して載せる。守りの外れ（必須の検査）は設定なので PR では消えない。
     """
-    base = (gh.get(f"/repos/{full}") or {}).get("default_branch") or "main"
+    base = (gh.get(api(full)) or {}).get("default_branch") or "main"
     if not call_problems(gh, full, base):
         return []
-    return [pr for pr in gh.pages(f"/repos/{full}/pulls?state=open&base={base}")
+    return [pr for pr in gh.pages(api(full, "/pulls?state=open&base=%s", base))
             if (pr.get("head") or {}).get("sha") and not call_problems(gh, full, pr["head"]["sha"])]
 
 
@@ -176,24 +192,24 @@ def render(found: dict[str, list[str]], owners: list[str], prs: dict[str, list[d
 
 
 def report_issue(gh: GitHub, here: str, found: dict, text: str) -> None:
-    issues = [i for i in gh.pages(f"/repos/{here}/issues?state=open")
+    issues = [i for i in gh.pages(api(here, "/issues?state=open"))
               if i.get("title") == ISSUE_TITLE and "pull_request" not in i]
     if found:
         if not issues:
-            gh.req(f"/repos/{here}/issues", "POST", {"title": ISSUE_TITLE, "body": text})
+            gh.req(api(here, "/issues"), "POST", {"title": ISSUE_TITLE, "body": text})
             return
         # 同じ題の issue が 2 つ以上開いていれば、いちばん古い 1 つを書き替え、残りは行き先を書いて閉じる
         # （1 つ目だけ直して残りを古い本文のまま開いておかない）
         keep, *dups = sorted(issues, key=lambda i: i["number"])
-        gh.req(f"/repos/{here}/issues/{keep['number']}", "PATCH", {"body": text})
+        gh.req(api(here, "/issues/%s", keep["number"]), "PATCH", {"body": text})
         for i in dups:
-            gh.req(f"/repos/{here}/issues/{i['number']}/comments", "POST",
+            gh.req(api(here, "/issues/%s/comments", i["number"]), "POST",
                    {"body": f"同じ題の issue が重なっていたので、#{keep['number']} へまとめて閉じます。"})
-            gh.req(f"/repos/{here}/issues/{i['number']}", "PATCH", {"state": "closed", "state_reason": "not_planned"})
+            gh.req(api(here, "/issues/%s", i["number"]), "PATCH", {"state": "closed", "state_reason": "not_planned"})
     else:
         for i in issues:
-            gh.req(f"/repos/{here}/issues/{i['number']}/comments", "POST", {"body": text})
-            gh.req(f"/repos/{here}/issues/{i['number']}", "PATCH", {"state": "closed", "state_reason": "completed"})
+            gh.req(api(here, "/issues/%s/comments", i["number"]), "POST", {"body": text})
+            gh.req(api(here, "/issues/%s", i["number"]), "PATCH", {"state": "closed", "state_reason": "completed"})
 
 
 def main(argv=None) -> int:
