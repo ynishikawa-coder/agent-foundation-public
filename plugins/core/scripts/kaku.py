@@ -783,8 +783,9 @@ LOCAL_SOURCES = ("directory", "file")  # 手元の dir・file から入れた試
 
 
 def source_ref(m: dict) -> str:
-    """目録が追う出所の枝（known_marketplaces の source の ref＝`marketplace add <repo>#<枝>`。無ければ main）。
-    枝で入れた窓（plugin-smoke の試し）は、その枝の先端と比べる（いつも main と比べて「setup が古い物を入れた」と取り違えない）。"""
+    """目録が追う出所の ref（known_marketplaces の source の ref＝`marketplace add <repo>#<枝か SHA>`。無ければ main）。
+    枝や SHA で入れた窓（plugin-smoke の試しは PR の先端の SHA）は、その先端と比べる（いつも main と比べて
+    「setup が古い物を入れた」と取り違えない）。"""
     src = m.get("source") if isinstance(m.get("source"), dict) else {}
     ref = str(src.get("ref") or "").strip()
     return ref or "main"
@@ -793,7 +794,12 @@ def source_ref(m: dict) -> str:
 def source_tip(loc: str, ref: str) -> str | None:
     """出所（origin）の枝 ref の今の先端を出所へ直に聞く（共用の FETCH_HEAD や手元の ref を読まない）。
     枝が無い（版の tag で止めた目録など）時は出所の main と比べる（止めた版を「古くない」と見ない）。
-    出所に聞けない・どの枝の先端も読めない時は Incomparable（「古くない」と読ませない）。"""
+    出所に聞けない・どの枝の先端も読めない時は Incomparable（「古くない」と読ませない）。
+    ref が commit の SHA（40・64 字の 16 進）の時は、その commit が先端（`marketplace add <repo>#<SHA>`＝plugin-smoke が
+    PR の先端を入れる形。claude は英数字と `/._+@-` の外の字を含む ref で入れた commit を台帳に書かないので、CI は枝の名でなく
+    SHA を渡す）。SHA は動かないので出所に聞かず、main の先端と比べて PR の版の窓を「古い」と取り違えない。"""
+    if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", ref):
+        return ref
     whys = []
     for name in dict.fromkeys((ref, "main")):
         try:
