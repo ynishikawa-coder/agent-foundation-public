@@ -57,7 +57,7 @@ jobs:
           pattern-skip: public-guard/guard.py tests/test_public_guard.py plugins/core/古い形.json
 
   # 入れて起動する試験（scripts/plugin_smoke.py）。土台は版で止めず main の先端を配るので、合流の前に
-  # 使う側と同じ入れ方（docs/核の届け方.md の setup script の塊を、目録だけ GitHub の <repo>#<枝> に替えてそのまま回す）で入れて窓を起動し、
+  # 使う側と同じ入れ方（docs/核の届け方.md の setup script の塊を、目録だけ GitHub の <repo>#<PR の先端の SHA> に替えてそのまま回す）で入れて窓を起動し、
   # 核の差し込み・守りの hook・skill の読み込みを見る。鍵は使わない（API の行き先は閉じた口）。
   # job の名 plugin-smoke を変えない（main の守りの必須の検査と、見回りがこの名で見る）。
   plugin-smoke:
@@ -90,13 +90,14 @@ jobs:
           python3 -m pip install --quiet -r scripts/requirements.txt
           npm install -g --silent @anthropic-ai/claude-code
           claude --version
-      - name: PR の枝（main への push は main）を使う側と同じ入れ方で入れて起動する
-        # 枝の名は外から来る値なので run に直に埋めず env で渡す。
+      - name: PR の枝の先端（main への push は main の先端）を使う側と同じ入れ方で入れて起動する
+        # 目録の出所の ref は枝の名でなく先端の SHA を渡す。claude は ref が英数字と /._+@- の外の字（日本語など）だと
+        # 入れた plugin の commit を台帳に書かず（version unknown）、枝の名の付け方で赤になる。SHA は名に頼らない。
+        # 外から来る値なので run に直に埋めず env で渡す。
         env:
           SRC_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-          SRC_REF: ${{ github.head_ref || github.ref_name }}
           SRC_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: python3 pr-head/scripts/plugin_smoke.py --repo pr-head --source "${SRC_REPO}#${SRC_REF}" --expect-sha "${SRC_SHA}"
+        run: python3 pr-head/scripts/plugin_smoke.py --repo pr-head --source "${SRC_REPO}#${SRC_SHA}" --expect-sha "${SRC_SHA}"
       - name: 根の木が PR の枝に main を合わせた commit か確かめる（親の 1 つが PR の枝の先端）
         if: github.event_name == 'pull_request'
         env:
