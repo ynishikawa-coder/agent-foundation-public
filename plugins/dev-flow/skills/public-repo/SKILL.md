@@ -39,7 +39,7 @@ AF_DENY_BUNDLE="<顧客の語の束の環境変数>" python3 <土台>/public-gua
 
 ## 4. secret（持ち主の手）
 
-秘密の値は Chrome に渡さない＝ここだけ人の手。その場で頼めるなら今の窓で、開く URL（`https://github.com/<owner>/<repo>/settings/secrets/actions/new`）を直に書いて頼む:
+秘密の値は Chrome に渡さない＝ここだけ人の手。オーナーの手が要る所は細目 §4「手の窓」に従って ✋ の窓で頼み（頼み方は細目 §5「オーナーへの文」）、開く URL（`https://github.com/<owner>/<repo>/settings/secrets/actions/new`）を直に書く:
 
 1. Settings → Secrets and variables → Actions → New repository secret: 名 `AF_DENY_BUNDLE`、値は顧客の語の束の `pct1.` で始まる 1 行だけ（名前と `=` や引用符を付けない・窓に貼らない）。
 
