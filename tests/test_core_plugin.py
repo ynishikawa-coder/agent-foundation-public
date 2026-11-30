@@ -706,7 +706,9 @@ def test_済んだかの確かめ方は_5_が正本で_4_は指すだけ():
     saimoku = 細目の全文()
     s4, s5 = _節(saimoku, 4), _節(saimoku, 5)
     assert "済んだかの確かめ方は頼んだ手に限らずここが正本" in s5
-    assert s4.count("§5「オーナーへの文」") >= 2, "§4 の推奨の印・選ぶ問いが §5 を指していない"
+    for key in ["**推奨の印**", "**選ぶ問いと開いた問い**"]:   # 節の行ごとに指しが在るか（ほかの節の指しで数を満たさない）
+        lines = [ln for ln in s4.splitlines() if key in ln]
+        assert len(lines) == 1 and "§5「オーナーへの文」" in lines[0], f"§4 の {key} が §5 を指していない"
     for copied in ["確かめられない所だけ聞く", "AI に見える結果は自分で確かめ", "ファイル・設定・画面の結果"]:
         assert copied not in s4, f"済んだかの確かめ方が §4 に写っている: {copied}"
 
