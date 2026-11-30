@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from entry_box import box_env
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "guard"
@@ -546,8 +547,9 @@ def local_repo(tmp_path):
 
 def local_check(repo):
     """顧客の語も PR の event も無い手元（CI の外）で手元の口を回す。"""
-    e = {k: v for k, v in os.environ.items()
-         if k not in ("AF_DENY_WORDS", "AF_DENY_WORDS_FILE", "AF_DENY_BUNDLE", "GITHUB_ACTIONS", "GITHUB_EVENT_PATH")}
+    e = box_env()  # CI の印（GITHUB_*）を受け継がない 1 か所
+    for k in ("AF_DENY_WORDS", "AF_DENY_WORDS_FILE", "AF_DENY_BUNDLE"):
+        e.pop(k, None)
     return subprocess.run(["bash", str(repo / "scripts/checks/public_guard.sh")], env=e, capture_output=True,
                           text=True, timeout=120)
 
