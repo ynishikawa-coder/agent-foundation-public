@@ -147,7 +147,7 @@
         ":(exclude)plugins/core/古い形.json"
       ],
       "pattern": "PR body's `検査:`|PR's `書いた窓:`",
-      "fix": "許しの文はオーナーだけが直す（窓は書けない）。条件を記録だけにする: 本文の `検査:` の行の代わりに `## 検証` の節が在る・required checks（PR で検査を回さない repo では合流役の窓が回したスモーク）、`書いた窓:` の代わりに PR の commit 全部の `Claude-Session:` と照らす。置き換える文を PR 本文の「オーナーの手」に置き、手の窓で頼む",
+      "fix": "許しの文はオーナーだけが直す（窓は書けない）。条件を記録だけにする: 本文の `検査:` の行の代わりに `## 検証` の節が在る・required checks（PR で検査を回さない repo では合流役の窓が回したスモーク）、`書いた窓:` の代わりに PR の commit 全部の `Claude-Session:` と照らす。置き換える文は ✋ の窓でだけ頼み、PR 本文に頼みを置かない（頼む所の正本は細目 §5「オーナーへの文」）",
       "example": "the PR body's `検査:` line green, and a review whose sid differs from the PR's `書いた窓:`"
     },
     {

@@ -34,11 +34,10 @@ RULES = [
     ("plugins/core/核.md", "- 最後の 2 行は `AI がこの後やること:`（締める前に動かす）と `あなたがやること:`。"),
     ("plugins/core/核.md", "- AI が立てた窓は済んだら自分で閉じる。"),
     ("plugins/core/振る舞い.md", "- **後継へ渡す残り** は 1 本の列にせず、1 つずつ持ち主（この窓・直す窓・台帳の行）を付ける。"),
-    ("plugins/core/振る舞い.md", "- **同じ原因の他の問題** は書いた窓が削らず選ばず全部を原因の台帳へ。"),
+    ("plugins/core/振る舞い.md", "- **同じ原因の他の問題** は書いた窓が削らず選ばず全部を原因の台帳へ"),
     ("plugins/core/振る舞い.md", "直す窓は行ごとでなく関係しない束ごとに並べる。"),
     ("plugins/core/細目/03-直すは根治.md", "まとまりの行には同じ `直す窓` を付ける。"),
     ("plugins/core/細目/03-直すは根治.md", "直す窓は直しが合流したら自分の行を全部 `直した` に替え、立てた窓へ返す。"),
-    ("plugins/core/細目/04-聞き方.md", "1 枝 1 PR に入らなかった仕事は原因の台帳の行にし、互いに関係しないまとまりごとに立てた窓を `直す窓` に付ける。"),
     ("plugins/core/細目/07-完了の4状態.md", "この窓から触れない repo は、原因の台帳の行にして repo ごとに 1 つの直す窓を `直す窓` に付ける。"),
     ("plugins/core/細目/05-返事の形.md", "- **締めの 2 行** — オーナーが最後だけ読んで、自分の番かが分かる形にする。"),
     ("plugins/core/細目/05-返事の形.md", "  - `あなたがやること: なし` ／ `あなたがやること: <何を>（問いに答える・手を打つ窓の URL）`"),
@@ -52,6 +51,21 @@ RULES = [
 def test_決まりの今の文が在る(rel, sentence):
     assert sentence in _read(rel), (rel, sentence)
 
+
+
+# 台帳へ行く物の範囲は細目 §3「残りの受け皿は原因の台帳 1 つ」が正本。ほかの所は文を写さずそこを指す（指す先が在るかで照らす）
+POINTS_TO_LEDGER_SCOPE = [
+    ("plugins/core/振る舞い.md", "**同じ原因の他の問題**", "細目 §3「残りの受け皿"),
+    ("plugins/core/細目/04-聞き方.md", "**大きい仕事の並べ方**", "§3「残りの受け皿は原因の台帳 1 つ」"),
+]
+
+
+@pytest.mark.parametrize("rel, key, pointer", POINTS_TO_LEDGER_SCOPE)
+def test_台帳へ行く物の範囲は_3_を指し_指す先が在る(rel, key, pointer):
+    lines = [ln for ln in _read(rel).splitlines() if key in ln]
+    assert len(lines) == 1 and pointer in lines[0], (rel, key)
+    s3 = _read("plugins/core/細目/03-直すは根治.md")
+    assert "**残りの受け皿は原因の台帳 1 つ** — 台帳へ行く物の範囲はここが正本" in s3, "指す先の §3 の正本が無い"
 
 # ── 2. 古い形の見分け（わざと入れると拾う・今の正本には無い）──
 OLD_RULES = {
