@@ -130,3 +130,21 @@ def test_2_台帳に在る_plugin_は今までどおり回す(tmp_path):
 
 def test_3_目録の外の_plugin_の_hook_は回す(tmp_path):
     assert hook(box(tmp_path, ["core"], market="my-market")).stdout.startswith("old ")
+
+
+def test_1_版の_dir_が消えても_置き場の形から名を引いて外した_plugin_は回さない(tmp_path):
+    """古い版の dir が掃除で消えた窓: plugin.json が読めないので名は置き場の形 cache/<目録>/<plugin>/<版> から引く。
+    名簿に無ければ回さない（消えた script を回そうとして毎回赤を出さない）。"""
+    b = box(tmp_path, ["core", "guard"])
+    shutil.rmtree(b["dir"])
+    r = hook(b)
+    assert r.returncode == 0 and r.stdout == "" and r.stderr == "", r.stdout + r.stderr
+
+
+def test_1_注入_版の_dir_が消えても名簿に在れば回しに行く(tmp_path):
+    """名の引き方の注入: 同じ消えた dir で名簿に名を戻すと、外したと決めず渡された script を回しに行く
+    （dir が無いので python が開けないと言う＝止めたのは名簿の照らしで、dir の不在ではない）。"""
+    b = box(tmp_path, ["core", "guard", "session-watch"])
+    shutil.rmtree(b["dir"])
+    r = hook(b)
+    assert r.returncode != 0 and "watch.py" in r.stderr, r.stdout + r.stderr

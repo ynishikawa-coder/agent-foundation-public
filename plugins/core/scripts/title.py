@@ -8,7 +8,9 @@
 形: クラウドの窓（題の道具 set_session_title を持つ窓）で、頼みが来た時に会話の記録を読み、
   - まだ題を付けていない → 種類と状態の印を付けるよう知らせる
   - 前の返事の 1 行目の札（✅／❓／💤／🛑）と、最後に付けた題の状態が食い違う → 付け替えるよう知らせる
-  どちらでもなければ何も出さない。知らせるだけで止めない。読めない・壊れた時は何も出さない（窓を止めない）。
+  - 会話の記録が読めない（path が無い・開けない・1 行も読めない）→ 題を付けたかを確かめられないと言い、今の題を読ませる
+    （確かめていない「まだ付けていない」を言わない）
+  この 3 つのどれでもなければ何も出さない。知らせるだけで止めない。hook そのものが壊れた時は何も出さない（窓を止めない）。
 表の正本は細目 §4「窓の題」（ここは知らせる時に要る印だけを持つ）。秘密は読まない（読むのは会話の記録だけ）。
 """
 from __future__ import annotations
@@ -34,6 +36,10 @@ UNTITLED = ("[core] この窓ではまだ `mcp__claude-code-remote__set_session_
             "会話の記録に出ないので、ここからは見えない）。この返事の中で `get_session` を session_id を省いて読み、今の題に"
             "印が無ければ付け、在っても同じ題で 1 回 `set_session_title` を呼ぶ（成功が記録に残ると、この知らせは止まる。"
             "`parent_session_id` が無ければ人が立てた窓＝🙋、在れば別の窓が立てた窓＝🤖）。" + FORM)
+UNREADABLE = ("[core] 会話の記録が読めず（%s）、この窓で `mcp__claude-code-remote__set_session_title` に成功したかを"
+              "確かめられない（付けていないとは言えない）。この返事の中で `get_session` を session_id を省いて読み、今の題に"
+              "種類と状態の印が在り、前の返事の札と状態が合っていればそのまま、無いか食い違えば付け直す"
+              "（`parent_session_id` が無ければ 🙋、在れば 🤖）。" + FORM)
 MISMATCH = ("[core] 前の返事の札は「%s」なのに、最後に付けた題は「%s」で状態が合っていない。この返事の終わりに、"
             "返事の札と同じ状態へ `mcp__claude-code-remote__set_session_title` で題を付け替える。" + FORM)
 
@@ -51,13 +57,32 @@ def split(title: str):
     return None, None
 
 
+class Unreadable(Exception):
+    """会話の記録が読めない（訳を持つ）。"""
+
+
 def rows(path: str):
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            try:
-                yield json.loads(line)
-            except ValueError:
-                continue
+    """記録の行。開けない・中身が在るのに 1 行も読めない時は Unreadable（壊れた行が混じるだけなら飛ばす）。"""
+    got = bad = 0
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    bad += 1
+                    continue
+                if isinstance(row, dict):
+                    got += 1
+                    yield row
+                else:
+                    bad += 1
+    except (OSError, UnicodeDecodeError) as e:
+        raise Unreadable("開けない: %s" % type(e).__name__) from None
+    if bad and not got:
+        raise Unreadable("%d 行とも JSON の行として読めない" % bad)
 
 
 def blocks(row: dict) -> list:
@@ -105,7 +130,14 @@ def note(data: dict, env=None) -> str | None:
     if str(env.get("CLAUDE_CODE_REMOTE", "")).strip().lower() != "true":
         return None   # 題の道具はクラウドの窓だけ
     path = data.get("transcript_path")
-    title, card = read(path) if path and os.path.isfile(path) else (None, None)
+    if not path:
+        return UNREADABLE % "hook に記録の path が渡らなかった"
+    if not os.path.isfile(path):
+        return UNREADABLE % "記録の file が無い"
+    try:
+        title, card = read(path)
+    except Unreadable as e:
+        return UNREADABLE % e
     kind, state = split(title)
     if kind is None:
         return UNTITLED
