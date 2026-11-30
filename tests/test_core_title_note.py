@@ -77,7 +77,7 @@ def test_付け替えの後に札が変われば知らせが戻り_同じ状態�
 
 
 def unreadable_out(tmp_path, data):
-    env = dict(os.environ, CLAUDE_CODE_REMOTE="true")
+    env = dict(os.environ, CLAUDE_PLUGIN_ROOT=str(PLUGIN), HOME=str(tmp_path), CLAUDE_CODE_REMOTE="true")
     r = subprocess.run(["python3", str(PLUGIN / "scripts" / "title.py")], input=json.dumps(data),
                        capture_output=True, text=True, env=env, timeout=30)
     assert r.returncode == 0, r.stderr                            # 読めなくても窓を止めない
