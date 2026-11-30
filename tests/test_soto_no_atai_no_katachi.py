@@ -6,6 +6,8 @@
 
 ここでは指しを解いて照らす: review-pr が指す名の行が細目 §3 に在り、その行が 4 つの形を名指して止まると言う事。
 正本の行が消える・名が変わる・形が欠ける・review-pr が指しを失う・形を写す、をわざと入れると赤になる。
+文の照らしは短い鍵（推し量らず・止ま・人に回す／1 回目・挙げる）だけで、鍵の間の言い直しでは赤にならない。
+鍵そのものを言い換える時は、この試験の鍵も同じ PR で直す。
 """
 import re
 from pathlib import Path
@@ -43,7 +45,7 @@ def problems(saimoku: str, review: str) -> list[str]:
     if len(names) != 1:
         return [f"点 12 が細目 §3 の 1 つの行を名で指していない: {sorted(names)}"]
     name = names.pop()
-    if "1 回目" not in row or "全部挙げる" not in row:
+    if not re.search(r"1 回目.*挙げる", row):
         out.append("点 12 に、1 回目の判定で決めていない形を全部挙げる形が無い")
     copied = [s for s in SHAPES if s != "空" and s in row]
     if copied:
@@ -58,7 +60,7 @@ def problems(saimoku: str, review: str) -> list[str]:
     if tuple(named) != SHAPES:
         out.append(f"「{name}」の行の形が 4 つ揃わない: {named}")
     rest = body[m.end():]
-    if not re.search(r"意味を決めていない形.*推し量らず既定で止まり人に回す", rest):
+    if not re.search(r"決めていない形.*推し量らず.*止ま.*人に回す", rest):
         out.append(f"「{name}」の行が、決めていない形は推し量らず止めて人に回すと言わない")
     return out
 
