@@ -136,9 +136,12 @@ def test_出し直させる文は根治の入口を指す(env):
     assert "細目 §3「まず構造を疑う」" in again
 
 
-def test_答えが返れば台帳から降りて冒頭に出ない(env):
+def test_答えが返れば台帳から降りて冒頭に出ず_隣には行き先の知らせだけが出る(env):
+    """答えが返った時の隣の文は空（== {}）でなく、行き先の知らせ <answer-return> が出る（#193 で足した・止めない）。
+    だから隣は「空」でなく「答えの無い問いの知らせが無く、行き先の知らせだけ」を見る。冒頭（次の窓）は空のまま。"""
     hook(env, "post", ask_result())
-    assert "答えのないまま閉じました" not in hook(env, "post", ask_result(answered=True, sid="s2")).get("additionalContext", "")
+    note = hook(env, "post", ask_result(answered=True, sid="s2")).get("additionalContext", "")
+    assert "答えのないまま閉じました" not in note and "<answer-return>" in note
     assert hook(env, "start", {"session_id": "s3"}) == {}
 
 
@@ -510,3 +513,62 @@ def test_読んでから書くまでに積まれた_key_の無い行は知らせ
             "expired_recent": []}
     assert uq.retire(data, set(), notified=True, keyless=1) == 1     # 読んで知らせたのは 1 行だけ
     assert len(data["pending"]) == 1 and len(data["expired_recent"]) == 1
+
+
+# ---- 手元の公開の検査（scripts/checks/public_guard.sh）は CI と同じ判定 -------------------------------------
+
+LOCAL_GUARD_FILES = ("public-guard/guard.py", "public-guard/workflow_reader.py", ".github/workflows/ci.yml",
+                     "scripts/checks/public_guard.sh", "tests/data/denylist.txt")
+
+
+def _g(cwd, *args):
+    e = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="1+t@users.noreply.github.com",
+             GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="1+t@users.noreply.github.com")
+    return subprocess.run(["git", *args], cwd=cwd, env=e, check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def local_repo(tmp_path):
+    """手元の口が回る最小の repo: 本物の検査の本体・読み手・ci.yml・手元の口・置かない語の表と、出所（bare）の main。"""
+    origin, repo = tmp_path / "origin.git", tmp_path / "work"
+    _g(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    _g(tmp_path, "init", "-q", "-b", "main", str(repo))
+    for rel in LOCAL_GUARD_FILES:
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_bytes((ROOT / rel).read_bytes())
+    _g(repo, "add", ".")
+    _g(repo, "commit", "-q", "-m", "base")
+    _g(repo, "remote", "add", "origin", str(origin))
+    _g(repo, "push", "-q", "origin", "main")
+    _g(repo, "checkout", "-q", "-b", "claude/t")
+    return repo
+
+
+def local_check(repo):
+    """顧客の語も PR の event も無い手元（CI の外）で手元の口を回す。"""
+    e = {k: v for k, v in os.environ.items()
+         if k not in ("AF_DENY_WORDS", "AF_DENY_WORDS_FILE", "AF_DENY_BUNDLE", "GITHUB_ACTIONS", "GITHUB_EVENT_PATH")}
+    return subprocess.run(["bash", str(repo / "scripts/checks/public_guard.sh")], env=e, capture_output=True,
+                          text=True, timeout=120)
+
+
+def test_手元の公開の検査は顧客の語が無くても_きれいな枝を緑にし_CI_へ渡した物を名指す(local_repo):
+    (local_repo / "note.md").write_text("見本の直し\n", encoding="utf-8")
+    _g(local_repo, "add", "note.md")
+    _g(local_repo, "commit", "-q", "-m", "直した")
+    r = local_check(local_repo)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "手元の判定は CI と同じ（緑）" in r.stdout and "顧客の語" in r.stdout and "PR の題・本文" in r.stdout
+
+
+def test_手元の公開の検査は秘密の形を赤にする(local_repo):
+    (local_repo / "leak.txt").write_text("key = " + "AKIA" + "Q" * 16 + "\n", encoding="utf-8")
+    _g(local_repo, "add", "leak.txt")
+    _g(local_repo, "commit", "-q", "-m", "直した")
+    r = local_check(local_repo)
+    assert r.returncode == 1 and "緑" not in r.stdout, r.stdout + r.stderr
+
+
+def test_手元の公開の検査は照らす_commit_が0なら緑と言わない(local_repo):
+    r = local_check(local_repo)
+    assert r.returncode != 0 and "緑" not in r.stdout, r.stdout + r.stderr
