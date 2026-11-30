@@ -6,7 +6,8 @@
 
   python3 scripts/plugin_smoke.py --source <marketplace の出所> [--expect-sha SHA] [--repo DIR]
 
-  --source      `claude plugin marketplace add` に渡す物。CI は使う側と同じ `<owner>/<repo>#<枝>`（GitHub から取る）、
+  --source      `claude plugin marketplace add` に渡す物。CI は使う側と同じ GitHub の目録を `<owner>/<repo>#<PR の先端の SHA>` で
+                取る（枝の名を渡さない＝日本語などの枝の名で claude が入れた commit を台帳に書かない事を避ける）、
                 試験は作り物の dir。
   --expect-sha  入った commit がこれでなければ赤（PR の先端を試したかの証明）。
   --repo        「届くべき物」の正本を読む checkout（既定はこの repo）。plugin は plugins/*/.claude-plugin/plugin.json、
