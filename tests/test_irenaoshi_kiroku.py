@@ -202,6 +202,24 @@ def test_4_その版の写しが在る間は前の版の記録を残す(tmp_path
     assert {f.name for f in d.iterdir()} == {f"setup-{run_}.json", f"setup-{now}.json"}
 
 
+def test_4_KEEP_DAYS_より前に立った窓の版の記録も_写しが在れば残す(tmp_path, monkeypatch):
+    """受け入れ 3: 14 日より前に立ち今も動く窓（その版の記録の mtime が古い）の setup-<版>.json を、日付だけで消さない。
+    写しが無い版の記録は、古ければ同じく消える。"""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("AF_KAKU_OLDS_CACHE", str(tmp_path / "olds"))
+    d = tmp_path / ".claude" / "af-foundation"
+    d.mkdir(parents=True)
+    run_, dead, now = "b" * 40, "c" * 40, "d" * 40
+    aged = time.time() - (setup_plugins.KEEP_DAYS + 16) * 86400
+    for sha in (run_, dead, now):
+        (d / f"setup-{sha}.json").write_text("{}", encoding="utf-8")
+        os.utime(d / f"setup-{sha}.json", (aged, aged))
+    (tmp_path / ".claude" / "plugins" / "cache" / M / "core" / run_[:12]).mkdir(parents=True)
+    gone = setup_plugins.prune(d, now, M)
+    assert [f.name for f in gone] == [f"setup-{dead}.json"]
+    assert {f.name for f in d.iterdir()} == {f"setup-{run_}.json", f"setup-{now}.json"}
+
+
 # ── 5. project scope で入った畳んだ plugin の後片付け ──
 
 def test_5_project_scope_の有効の行と_skill_の写しまで消す(tmp_path, monkeypatch):

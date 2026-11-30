@@ -9,7 +9,8 @@
   - まだ題を付けていない → 種類と状態の印を付けるよう知らせる
   - 前の返事の 1 行目の札（✅／❓／💤／🛑）と、最後に付けた題の状態が食い違う → 付け替えるよう知らせる
   - 会話の記録が読めない（path が無い・開けない・1 行も読めない）→ 題を付けたかを確かめられないと言い、今の題を読ませる
-    （確かめていない「まだ付けていない」を言わない）
+    （確かめていない「まだ付けていない」を言わない）。読めないのは毎回の頼みで同じなので、窓ごとに 1 回だけ言う
+    （言った事を ~/.claude/af-foundation/<session>.title.json に持ち、記録が読めた頼みで消す＝また読めなくなれば 1 回言う）
   この 3 つのどれでもなければ何も出さない。知らせるだけで止めない。hook そのものが壊れた時は何も出さない（窓を止めない）。
 表の正本は細目 §4「窓の題」（ここは知らせる時に要る印だけを持つ）。秘密は読まない（読むのは会話の記録だけ）。
 """
@@ -39,7 +40,8 @@ UNTITLED = ("[core] この窓ではまだ `mcp__claude-code-remote__set_session_
 UNREADABLE = ("[core] 会話の記録が読めず（%s）、この窓で `mcp__claude-code-remote__set_session_title` に成功したかを"
               "確かめられない（付けていないとは言えない）。この返事の中で `get_session` を session_id を省いて読み、今の題に"
               "種類と状態の印が在り、前の返事の札と状態が合っていればそのまま、無いか食い違えば付け直す"
-              "（`parent_session_id` が無ければ 🙋、在れば 🤖）。" + FORM)
+              "（`parent_session_id` が無ければ 🙋、在れば 🤖）。読めない間、この知らせはこの窓で 1 回だけ出す"
+              "（後の頼みでは出ないので、返事の札を変えた時は題の状態も自分で付け替える）。" + FORM)
 MISMATCH = ("[core] 前の返事の札は「%s」なのに、最後に付けた題は「%s」で状態が合っていない。この返事の終わりに、"
             "返事の札と同じ状態へ `mcp__claude-code-remote__set_session_title` で題を付け替える。" + FORM)
 
@@ -125,19 +127,53 @@ def read(path: str):
     return title, (m.group(1)[0] if m else None)
 
 
+def _told_path(data: dict, env) -> str | None:
+    """「読めない」を言った印の file（窓ごと）。窓の名も HOME も無ければ None（覚えられない＝毎回言う）。"""
+    session = "".join(c for c in str(data.get("session_id") or "") if c.isalnum() or c in "-_")
+    home = env.get("HOME")
+    if not session or not home:
+        return None
+    return os.path.join(home, ".claude", "af-foundation", f"{session}.title.json")
+
+
+def unreadable_once(data: dict, env, why: str) -> str | None:
+    """記録が読めない知らせを窓ごとに 1 回だけ返す。印を書けない時は言う側に倒す（黙らない）。"""
+    told = _told_path(data, env)
+    if told and os.path.isfile(told):
+        return None
+    if told:
+        try:
+            os.makedirs(os.path.dirname(told), exist_ok=True)
+            with open(told, "w", encoding="utf-8") as f:
+                json.dump({"unreadable_told": why}, f, ensure_ascii=False)
+        except OSError:
+            pass
+    return UNREADABLE % why
+
+
+def readable_again(data: dict, env) -> None:
+    told = _told_path(data, env)
+    if told:
+        try:
+            os.remove(told)
+        except OSError:
+            pass
+
+
 def note(data: dict, env=None) -> str | None:
     env = os.environ if env is None else env
     if str(env.get("CLAUDE_CODE_REMOTE", "")).strip().lower() != "true":
         return None   # 題の道具はクラウドの窓だけ
     path = data.get("transcript_path")
     if not path:
-        return UNREADABLE % "hook に記録の path が渡らなかった"
+        return unreadable_once(data, env, "hook に記録の path が渡らなかった")
     if not os.path.isfile(path):
-        return UNREADABLE % "記録の file が無い"
+        return unreadable_once(data, env, "記録の file が無い")
     try:
         title, card = read(path)
     except Unreadable as e:
-        return UNREADABLE % e
+        return unreadable_once(data, env, str(e))
+    readable_again(data, env)
     kind, state = split(title)
     if kind is None:
         return UNTITLED
