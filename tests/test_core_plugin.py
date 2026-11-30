@@ -664,7 +664,7 @@ def test_核から細目へ移した物が細目に在る():
 FURUMAI_WORDS = {  # 既定の要の語: 振る舞い.md だけに在り、細目に戻らない（2 か所に書かない）
     "並走": ["着手と言われたら進める", "早く終わる独立作業",
              "共有の調べは一度", "担当の前提と参照先", "結論・根拠・残り", "窓は触る file を宣言し", "PR は話題で分ける",
-             "合流は 1 回にまとめない", "版の PR が CHANGELOG.d の断片を束ねて 1 回上げる", "後から入る PR がつなぎを持つ",
+             "合流は 1 回にまとめない", "届け方は CONTRIBUTING.md §8", "後から入る PR がつなぎを持つ",
              "他が待つ時間を見込みに数える"],
     "後継": ["1 本の列にせず"],
     "範囲": ["止まる条件は狭く", "黙って縮めない"],
@@ -690,6 +690,25 @@ def test_振る舞いの既定は全部_振る舞い_md_に在り細目に戻ら
             "PR は話題で分ける", "合流は 1 回にまとめない", "つなぎを持つ", "待つ時間を見込みに数える", "時刻でなく手を打ち直す"]
     back = [o for o in olds if o in saimoku]
     assert not back, f"振る舞いの既定が細目にも書かれた（2 か所）: {back}"
+
+
+def test_並走の届け方は_CONTRIBUTING_の_8_を指し_版の_PR_を言わない():
+    """並走が「版の PR が束ねて上げる」に戻る・指す先の §8 から「版は無い」が消えると赤（届け方の正本は CONTRIBUTING.md §8）。"""
+    furumai = (PLUGIN / "振る舞い.md").read_text(encoding="utf-8")
+    assert "版の PR" not in furumai, "並走が版の PR の届け方に戻った"
+    contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    s8 = contributing.split("\n## 8", 1)[1].split("\n## ", 1)[0]
+    assert "版は無い" in s8 and "版を上げる PR は無い" in s8, "指す先の CONTRIBUTING.md §8 に届け方が無い"
+
+
+def test_済んだかの確かめ方は_5_が正本で_4_は指すだけ():
+    """済んだかの確かめ方を §4 に写し戻すと赤（§5「オーナーへの文」が正本）。"""
+    saimoku = 細目の全文()
+    s4, s5 = _節(saimoku, 4), _節(saimoku, 5)
+    assert "済んだかの確かめ方は頼んだ手に限らずここが正本" in s5
+    assert s4.count("§5「オーナーへの文」") >= 2, "§4 の推奨の印・選ぶ問いが §5 を指していない"
+    for copied in ["確かめられない所だけ聞く", "AI に見える結果は自分で確かめ", "ファイル・設定・画面の結果"]:
+        assert copied not in s4, f"済んだかの確かめ方が §4 に写っている: {copied}"
 
 
 def test_振る舞いの正本が無いと_check_は赤で_inject_は欠けを名指しする(monkeypatch, tmp_path, capsys):
