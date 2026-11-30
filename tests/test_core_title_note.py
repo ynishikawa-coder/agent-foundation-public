@@ -149,3 +149,27 @@ def test_手の窓と札の無い一言の返事とクラウドでない窓は�
     assert run(tmp_path, titled("✋ 鍵を入れる", "✅終わった")) is None
     assert run(tmp_path, titled("🙋 題の直し", "はい、そうです。")) is None
     assert run(tmp_path, [human("x")], remote="") is None
+
+
+def test_読めない知らせは窓ごとに1回で止み_読めた後にまた読めなくなれば1回戻る(tmp_path):
+    """受け入れ: 記録が読めない窓で、最初の頼みに知らせ、後の頼みでは出さない（同じ訳を毎回繰り返さない）。
+    記録が読めた頼みを挟めば、また読めなくなった時に 1 回知らせる。別の窓には別に 1 回知らせる。"""
+    bad = {"transcript_path": str(tmp_path / "無い.jsonl"), "session_id": "session_abc"}
+    first = unreadable_out(tmp_path, bad)
+    assert first and "確かめられない" in first
+    for _ in range(2):
+        assert silent_out(tmp_path, bad)                          # 2 回目・3 回目は出さない
+    assert unreadable_out(tmp_path, dict(bad, session_id="session_other"))   # 別の窓は別に 1 回
+    good = tmp_path / "good.jsonl"
+    good.write_text(json.dumps(human("x")) + "\n", encoding="utf-8")
+    env = dict(os.environ, CLAUDE_PLUGIN_ROOT=str(PLUGIN), HOME=str(tmp_path), CLAUDE_CODE_REMOTE="true")
+    subprocess.run(["python3", str(PLUGIN / "scripts" / "title.py")], check=True, capture_output=True, env=env,
+                   input=json.dumps({"transcript_path": str(good), "session_id": "session_abc"}), text=True)
+    assert unreadable_out(tmp_path, bad)                          # 読めた後にまた読めない → 1 回戻る
+
+
+def silent_out(tmp_path, data):
+    env = dict(os.environ, CLAUDE_PLUGIN_ROOT=str(PLUGIN), HOME=str(tmp_path), CLAUDE_CODE_REMOTE="true")
+    r = subprocess.run(["python3", str(PLUGIN / "scripts" / "title.py")], input=json.dumps(data),
+                       capture_output=True, text=True, env=env, timeout=30)
+    return r.returncode == 0 and not r.stdout.strip()

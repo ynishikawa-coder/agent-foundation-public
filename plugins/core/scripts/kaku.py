@@ -791,27 +791,81 @@ def source_ref(m: dict) -> str:
     return ref or "main"
 
 
+_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
+def _remote_head(loc: str, name: str) -> tuple[str | None, str]:
+    """出所（origin）の枝 name の今の先端を出所へ直に聞く。(SHA, 読めなかった訳)。"""
+    try:
+        out = _git_run(loc, "ls-remote", "--quiet", "origin", f"refs/heads/{name}")
+    except GitFailed as e:
+        return None, f"{name}: {e}"
+    sha = out.split()[0] if out.split() else ""
+    if _SHA.fullmatch(sha):
+        return sha, ""
+    return None, f"{name}: 出所に枝が無い" if not out else f"{name}: 先端の答えを読めない（{out[:40]}）"
+
+
 def source_tip(loc: str, ref: str) -> str | None:
     """出所（origin）の枝 ref の今の先端を出所へ直に聞く（共用の FETCH_HEAD や手元の ref を読まない）。
     枝が無い（版の tag で止めた目録など）時は出所の main と比べる（止めた版を「古くない」と見ない）。
     出所に聞けない・どの枝の先端も読めない時は Incomparable（「古くない」と読ませない）。
-    ref が commit の SHA（40・64 字の 16 進）の時は、その commit が先端（`marketplace add <repo>#<SHA>`＝plugin-smoke が
-    PR の先端を入れる形。claude は英数字と `/._+@-` の外の字を含む ref で入れた commit を台帳に書かないので、CI は枝の名でなく
-    SHA を渡す）。SHA は動かないので出所に聞かず、main の先端と比べて PR の版の窓を「古い」と取り違えない。"""
-    if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", ref):
-        return ref
+    ref が commit の SHA（40・64 字の 16 進）の時は pinned_tip（main に入った SHA なら main の先端・入っていない PR の先端なら
+    その SHA）。"""
+    if _SHA.fullmatch(ref):
+        return pinned_tip(loc, ref)
     whys = []
     for name in dict.fromkeys((ref, "main")):
-        try:
-            out = _git_run(loc, "ls-remote", "--quiet", "origin", f"refs/heads/{name}")
-        except GitFailed as e:
-            whys.append(f"{name}: {e}")
-            continue
-        sha = out.split()[0] if out.split() else ""
-        if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", sha):
+        sha, why = _remote_head(loc, name)
+        if sha:
             return sha
-        whys.append(f"{name}: 出所に枝が無い" if not out else f"{name}: 先端の答えを読めない（{out[:40]}）")
+        whys.append(why)
     raise Incomparable("出所（origin）の先端を聞けない — " + "／".join(whys))
+
+
+def pinned_tip(loc: str, ref: str) -> str:
+    """出所の ref を commit の SHA で止めた目録（`marketplace add <repo>#<SHA>`）の、照らす先端。
+    SHA は動かないが、出所の main は進む。SHA が出所の main の歴史に入っている（main の先端か、その祖先）時は main の先端
+    （止めた版を「古くない」と見ない）。main の歴史に入っていない（plugin-smoke が試す PR の先端など）時はその SHA
+    （PR の版の窓を main と比べて「古い」と取り違えない）。出所の main を聞けない・浅い clone で歴史を足しても
+    祖先かを決められない時は Incomparable（どちらとも決めない＝「古くない」と読ませない）。"""
+    main, why = _remote_head(loc, "main")
+    if not main:
+        raise Incomparable(f"止めた SHA {ref[:12]} が出所の main に入ったかを聞けない — {why}")
+    if main == ref:
+        return ref
+    if _git(loc, "cat-file", "-e", f"{main}^{{commit}}") is None:
+        try:
+            _git_run(loc, "fetch", "--quiet", *_shallow_depth(loc), "origin", main, timeout=60)
+        except GitFailed as e:
+            raise Incomparable(f"出所の main の先端 {main[:12]} を目録の clone へ取って来られない — {e}") from None
+    if _git(loc, "cat-file", "-e", f"{ref}^{{commit}}") is None:
+        _git(loc, "fetch", "--quiet", *_shallow_depth(loc), "origin", ref)
+        if _git(loc, "cat-file", "-e", f"{ref}^{{commit}}") is None:
+            raise Incomparable(f"止めた SHA {ref[:12]} が目録の clone に無く取っても来られない（main に入ったかを決められない）")
+    found = _deepen_until(loc, main, lambda: _git(loc, "merge-base", "--is-ancestor", ref, main) is not None)
+    if found is None:
+        raise Incomparable(f"止めた SHA {ref[:12]} が main に入ったかを、浅い目録の clone で決められない（歴史を取って来られない）")
+    return main if found else ref  # main に入っていない＝歴史が全部在って祖先でない
+
+
+def _shallow_depth(loc: str) -> tuple[str, ...]:
+    """目録の clone へ 1 つの commit を取って来る時の深さ。もう浅い clone だけ --depth=1（先端だけ）で取る。歴史が全部在る
+    clone を --depth で取ると浅い clone に変わり、祖先か・畳んだ commit が在るかを後から決められなくなる。"""
+    return ("--depth=1",) if _git(loc, "rev-parse", "--is-shallow-repository") == "true" else ()
+
+
+def _deepen_until(loc: str, tip: str, settled) -> bool | None:
+    """目録の clone（浅い・先端だけ）で、settled() が真になるまで tip の歴史を足して問う。真になれば True・
+    歴史が全部在っても偽なら False（確かめて「無い」）・歴史を足せず決められない時は None（分からない）。"""
+    for more in ("--deepen=50", "--deepen=500", "--unshallow", None):
+        if settled():
+            return True
+        if _git(loc, "rev-parse", "--is-shallow-repository") != "true":
+            return False
+        if more is None or _git(loc, "fetch", "--quiet", more, "origin", tip, timeout=60) is None:
+            return None
+    return None
 
 
 def catalog_source() -> tuple[dict, str | None]:
@@ -1202,7 +1256,7 @@ def freshness() -> dict | None:
     tip = source_tip(loc, ref)
     if _git(loc, "cat-file", "-e", f"{tip}^{{commit}}") is None:
         try:
-            _git_run(loc, "fetch", "--quiet", "--depth=1", "origin", tip)
+            _git_run(loc, "fetch", "--quiet", *_shallow_depth(loc), "origin", tip)
         except GitFailed as e:
             raise Incomparable(f"先端 {tip[:12]} を目録の clone へ取って来られない — {e}") from None
         if _git(loc, "cat-file", "-e", f"{tip}^{{commit}}") is None:
@@ -1238,7 +1292,7 @@ def moved_since(base: str, tip: str) -> list[str]:
         return []
     if _git(loc, "cat-file", "-e", f"{base}^{{commit}}") is None:
         try:
-            _git_run(loc, "fetch", "--quiet", "--depth=1", "origin", base)
+            _git_run(loc, "fetch", "--quiet", *_shallow_depth(loc), "origin", base)
         except GitFailed as e:
             raise Incomparable(f"窓が立った時の先端 {base[:12]} を取って来られない — {e}") from None
     try:
@@ -1421,17 +1475,40 @@ def tip_texts(main: str) -> dict[str, str | None]:
             return None
         text = _git(loc, "show", f"{main}:plugins/core/{name}")
         if text is None and _git(loc, "cat-file", "-e", f"{main}^{{commit}}") is not None \
-                and _git(loc, "cat-file", "-e", f"{main}:plugins/core/{name}") is None \
-                and _git(loc, "log", "-1", "--format=%H", "--diff-filter=D", main, "--", f"plugins/core/{name}"):
-            return TIP_GONE
+                and _git(loc, "cat-file", "-e", f"{main}:plugins/core/{name}") is None:
+            gone = _deepen_until(loc, main, lambda: bool(_git(loc, "log", "-1", "--format=%H", "--diff-filter=D", main,
+                                                               "--", f"plugins/core/{name}")))
+            if gone:
+                return TIP_GONE
+            if gone is None:
+                out.unsure.add(name)
         return text or None
 
-    return {path.name: one(path.name) for path in injected()}
+    out = TipTexts()
+    out.update({path.name: one(path.name) for path in injected()})
+    return out
+
+
+class TipTexts(dict):
+    """tip_texts の答え（名→本文）。unsure＝先端の木に無いが、目録の clone が浅く歴史を足せず、畳まれたか（消した commit）を
+    確かめられなかった物（本文は None＝入っている版の本文で差し込む安全な側。畳まれたとも、読めないだけとも言い切らない）。"""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.unsure: set[str] = set()
+
+
+def _unread_note(texts, name: str, then: str) -> str:
+    """先端で読めなかった file の名指し 1 行。浅い clone で畳まれたかを確かめられなかった物はそうと言う。"""
+    if name in getattr(texts, "unsure", ()):
+        return (f"（main の先端に {name} が無いが、目録の clone が浅く歴史を取って来られず、畳まれたかを確かめられなかった。"
+                f"{then}（畳まれていれば、この file の本文はもう効かない））")
+    return f"（main の先端の {name} を読めなかった。{then}）"
 
 
 def unreadable_tip_text(texts: dict[str, str | None] | None) -> str:
     """起動の時に先端で読めなかった file の名指し（入っている版の本文で差し込んだ事を file ごとに 1 回言う）。"""
-    return "".join(f"（main の先端の {name} を読めなかった。入っている版の本文で差し込んだ）\n"
+    return "".join(_unread_note(texts, name, "入っている版の本文で差し込んだ") + "\n"
                    for name, text in (texts or {}).items() if text is None)
 
 
@@ -1478,7 +1555,7 @@ def changed_core_text(main: str, new: dict[str, str | None], had: dict[str, str 
     now = core_digests(new)
     for name, text in new.items():
         if text is None and had.get(name) != TIP_UNREADABLE:  # 読めない事は 1 回だけ名指す
-            parts.append(f"（main の先端の {name} を読めなかった。今読んでいる物で続ける）")
+            parts.append(_unread_note(new, name, "今読んでいる物で続ける"))
         elif text == TIP_GONE and had.get(name) != TIP_GONE:  # 畳まれた事も 1 回だけ言う
             parts.append(f"（main の先端で {name} は畳まれた。今読んでいる物の中のこの file の本文はもう効かない）")
         elif text not in (None, TIP_GONE) and had.get(name) != now[name]:

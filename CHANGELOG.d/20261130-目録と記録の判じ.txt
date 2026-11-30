@@ -1,0 +1,4 @@
+- 直した: plugin core の見張り（kaku.source_tip）と入口 scripts/setup_plugins.py は、目録の出所の ref が commit の SHA の時、その SHA が出所の main の歴史に入っていれば main の先端と比べる（SHA で止めた目録を、main が進んでも「古くない」と見ていた）。main に入っていない SHA（plugin-smoke が入れる PR の先端）は今までどおりその SHA と比べる。出所に聞けない・浅い clone で歴史を足しても決められない時は「比べられない」と名指す。試験 `tests/test_core_source_sha.py`。
+- 直した: 目録の clone が浅い（先端だけ）時、main の先端に無い差し込みの file（核・振る舞いの既定）が畳まれたかを、歴史を足して確かめる。足せない時は畳まれたとも読めないとも言い切らず、入っている版の本文で差し込み、確かめられなかった事を名指す。歴史が全部在る clone へ先端を取る時は --depth を付けない（浅く変えない）。試験 `tests/test_core_shallow_gone.py`。
+- 直した: 入口 scripts/setup_plugins.py の記録の片付けは、その版の plugin core の写しが在る間、setup-<版>.json を触られた日に依らず残す（14 日より前に立って今も動く窓の版の記録を消していた）。試験 `tests/test_irenaoshi_kiroku.py`。
+- 直した: 窓の題の知らせ（plugin core の title.py）は、会話の記録が読めない時の「確かめられない」の知らせを窓ごとに 1 回だけ出す（毎回の頼みで繰り返していた）。記録が読めた頼みを挟めば、また読めなくなった時に 1 回出す。試験 `tests/test_core_title_note.py`。

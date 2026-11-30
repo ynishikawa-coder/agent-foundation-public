@@ -318,7 +318,8 @@ FIXED = {STATE, "refresh.json", "refresh.lock"}  # 記録の置き場で版・�
 def prune(d: Path, now_sha: str | None, market: str | None, now: float | None = None) -> list[Path]:
     """版ごと・窓ごとの記録が積もらないよう、古い物を消す。消した物を返す（消せない物は黙って残す＝次の setup がまた見る）。
     - setup-<版>.json: 今入れた版は残す。ほかの版は、その版の plugin core の入った写し（cache/<目録>/core/<版の頭 12 字>）が
-      まだ在り（その版で立った窓が動きうる＝起動の hook が版の名で記録を引く）、KEEP_DAYS より新しい間だけ残す。
+      まだ在る間は、触られた日に依らず残す（その版で立った窓が動きうる＝起動の hook が版の名で記録を引く。KEEP_DAYS より
+      前に立って今も動く窓の記録を、日付だけで消さない）。写しが無い版の記録は消す。
     - 窓の記録（<session>.json・.context）と照らしの取り置き（kaku の af-kaku-olds）: KEEP_DAYS より長く触られていない物。"""
     now = time.time() if now is None else now
     old = now - KEEP_DAYS * 86400
@@ -336,7 +337,7 @@ def prune(d: Path, now_sha: str | None, market: str | None, now: float | None = 
             continue
         if f.name.startswith("setup-") and f.suffix == ".json":
             sha = f.name[len("setup-"):-len(".json")]
-            if sha == now_sha or (market and (cache / sha[:12]).is_dir() and not stale(f)):
+            if sha == now_sha or (market and (cache / sha[:12]).is_dir()):
                 continue
         elif not (f.suffix in (".json", ".context") and stale(f)):
             continue
