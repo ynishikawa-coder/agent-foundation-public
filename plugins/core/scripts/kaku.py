@@ -991,6 +991,10 @@ def _setup_text() -> str | None:
     if state.get("refreshed") is False or state.get("stale"):
         parts.append(f"- 土台の目録を先端へ取り直せず、または名簿の版に揃わずに入った（揃わない plugin: {' '.join(map(str, state.get('stale') or [])) or 'なし'}）。"
                      "古い決まりと守りの hook で動いている。AI が setup script を土台の docs/核の届け方.md の形に直す。\n")
+    if state.get("left"):
+        parts.append(f"- 先端の名簿から消えた土台の plugin を外せなかった: {' '.join(map(str, state['left']))}。畳んだ plugin の有効の行・"
+                     "skill の写しが残り、次に立つ窓でもその hook と skill が動きうる。AI が setup をもう一度走らせ、それでも外れなければ"
+                     "親の窓・オーナーへ 1 行知らせる。\n")
     return ("## 土台の入れ方が古い・欠けている\n" + "".join(parts)) if parts else None
 
 
@@ -1037,8 +1041,9 @@ def inject_text(texts: dict[str, str | None] | None = None) -> str:
         return texts.get(path.name) or path.read_text(encoding="utf-8")
 
     head, *rest = injected()
-    parts = [read(head).rstrip("\n")]
-    for path in rest:
+    gone = {name for name, text in texts.items() if text == TIP_GONE}  # 先端で畳まれた file は入っている古い本文も差し込まない
+    parts = [] if head.name in gone else [read(head).rstrip("\n")]
+    for path in (p for p in rest if p.name not in gone):
         try:
             parts.append(read(path).rstrip("\n"))
         except UNREADABLE as e:
@@ -1395,12 +1400,27 @@ CONTINUE = ("窓は立て直さず・引き継がず・閉じず、そのまま�
             "守りの hook は裏で先端の版を入れ直し、済んだ後の呼び出しから先端の版で動く（hook の足し・外しと skill は次に立つ窓から）。\n")
 
 
+TIP_GONE = "先端で畳まれた"
+
+
 def tip_texts(main: str) -> dict[str, str | None]:
-    """main の先端の核と振る舞いの既定の本文（名→本文・読めない物は None）。入れた時の目録の clone から読む。
-    空の本文も None（読めない）と読む＝差し込む本文（effective_texts）と送った本文の印（core_digests）の選び方を揃える。"""
+    """main の先端の核と振る舞いの既定の本文（名→本文・読めない物は None・先端の木に無い物は TIP_GONE）。入れた時の目録の
+    clone から読む。空の本文も None（読めない）と読む＝差し込む本文（effective_texts）と送った本文の印（core_digests）の
+    選び方を揃える。先端の commit は読めて file だけが無く、先端までの歴史でその file を消した commit が在る時は畳まれた（TIP_GONE）と
+    読み、入っている古い本文で差し込まない（初めから無い・読めないだけの物は畳まれたと読まない）。"""
     loc = catalog_source()[0].get("installLocation")
-    return {path.name: ((_git(loc, "show", f"{main}:plugins/core/{path.name}") if loc else None) or None)
-            for path in injected()}
+
+    def one(name: str) -> str | None:
+        if not loc:
+            return None
+        text = _git(loc, "show", f"{main}:plugins/core/{name}")
+        if text is None and _git(loc, "cat-file", "-e", f"{main}^{{commit}}") is not None \
+                and _git(loc, "cat-file", "-e", f"{main}:plugins/core/{name}") is None \
+                and _git(loc, "log", "-1", "--format=%H", "--diff-filter=D", main, "--", f"plugins/core/{name}"):
+            return TIP_GONE
+        return text or None
+
+    return {path.name: one(path.name) for path in injected()}
 
 
 def unreadable_tip_text(texts: dict[str, str | None] | None) -> str:
@@ -1422,12 +1442,14 @@ def installed_texts() -> dict[str, str | None]:
 
 def core_digests(texts: dict[str, str | None]) -> dict[str, str | None]:
     """差し込んだ本文の印（名→印）。窓が今読んでいる核と同じかを、送った本文そのもので比べる（版の印や plugin の動きでは比べない）。"""
-    return {name: (hashlib.sha256(text.strip().encode("utf-8")).hexdigest() if text is not None else None)
+    return {name: (TIP_GONE if text == TIP_GONE else
+                   hashlib.sha256(text.strip().encode("utf-8")).hexdigest() if text is not None else None)
             for name, text in texts.items()}
 
 
 def effective_texts(texts: dict[str, str | None] | None) -> dict[str, str | None]:
-    """差し込む本文（名→本文）。先端の本文が在ればそれ、読めない物は入っている版の本文（inject_text と同じ選び方）。"""
+    """差し込む本文（名→本文）。先端の本文が在ればそれ、読めない物は入っている版の本文、先端で畳まれた物は TIP_GONE
+    （inject_text と同じ選び方）。"""
     texts = texts or {}
     return {name: texts.get(name) or text for name, text in installed_texts().items()}
 
@@ -1451,7 +1473,9 @@ def changed_core_text(main: str, new: dict[str, str | None], had: dict[str, str 
     for name, text in new.items():
         if text is None and had.get(name) != TIP_UNREADABLE:  # 読めない事は 1 回だけ名指す
             parts.append(f"（main の先端の {name} を読めなかった。今読んでいる物で続ける）")
-        elif text is not None and had.get(name) != now[name]:
+        elif text == TIP_GONE and had.get(name) != TIP_GONE:  # 畳まれた事も 1 回だけ言う
+            parts.append(f"（main の先端で {name} は畳まれた。今読んでいる物の中のこの file の本文はもう効かない）")
+        elif text not in (None, TIP_GONE) and had.get(name) != now[name]:
             parts.append(f"### main の先端の {name}（{main[:12]}）\n" + text.rstrip("\n"))
     return "\n\n".join(parts) + "\n" if parts else ""
 
@@ -1663,9 +1687,21 @@ CONTEXT_NOTE = ("[core] この窓の器が {n} token を使った（自動の要
                 "細目 §8「文脈が重い時」を参照。")
 
 
+def main_rows(lines: list[str]):
+    """会話ログの行のうち本筋の行（dict で isSidechain でない物）を後ろから順に返す。助手の行を外すのはここ 1 か所
+    （要約の印も器の量もこの行だけを読む）。"""
+    for line in reversed(lines):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and not row.get("isSidechain"):
+            yield row
+
+
 def _used(row: dict) -> int | None:
-    """本筋の assistant 行の器の量（入力＋キャッシュに書いた・読んだ token）か None（助手の行 isSidechain は数えない）。"""
-    if row.get("type") != "assistant" or row.get("isSidechain"):
+    """本筋の行（main_rows が返す物）のうち assistant 行の器の量（入力＋キャッシュに書いた・読んだ token）か None。"""
+    if row.get("type") != "assistant":
         return None
     msg = row.get("message")
     u = msg.get("usage") if isinstance(msg, dict) else None
@@ -1686,13 +1722,7 @@ def last_used(path: str, limit: int = CONTEXT_TAIL) -> int | None:
         lines = f.read().decode("utf-8", errors="replace").splitlines()
     if end > limit:
         lines = lines[1:]  # 途中で切れた最初の行
-    for line in reversed(lines):
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(row, dict) or row.get("isSidechain"):
-            continue
+    for row in main_rows(lines):
         if (row.get("type") == "system" and row.get("subtype") == "compact_boundary") or row.get("isCompactSummary"):
             return None
         n = _used(row)

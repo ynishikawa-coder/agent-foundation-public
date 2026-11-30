@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -86,10 +87,10 @@ def catalog(manifest: Path = MANIFEST) -> tuple[str, list[str]]:
     return name, names
 
 
-def claude(*args: str) -> subprocess.CompletedProcess | None:
+def claude(*args: str, cwd: str | None = None) -> subprocess.CompletedProcess | None:
     try:
         return subprocess.run([os.environ.get("CLAUDE_BIN") or "claude", *args], capture_output=True, text=True,
-                              timeout=300)
+                              timeout=300, cwd=cwd)
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -181,32 +182,87 @@ def installed_shas(market: str, where: dict[str, str | None]) -> dict[str, str |
     return out
 
 
-def drop_gone(market: str, names: list[str]) -> tuple[list[str], list[str]]:
-    """入った台帳に在る目録 market の user scope の plugin のうち、取り直した名簿 names に無い物（土台が畳んだ plugin）を
-    `claude plugin uninstall` で外す。(外した名, 外せなかった名)。目録 market の外の plugin（使う側が自分で足した物）は見ない。
-    名簿に在る物を替えるだけでは、畳んだ plugin が古い版のまま入り続け、その hook が次に立つ窓でも動く。外した plugin の
-    hook は、もう立っている窓でも hook の入口 hook_run.py が回さない（台帳に行が無く名簿にも無い）。
-    台帳が無ければ外す物は無い。在るのに読めない・形が違う時は ValueError（「外す物が無い」と読まない）。"""
+SCOPE_SETTINGS = {"project": "settings.json", "local": "settings.local.json"}  # project・local scope の有効の行の在り処（repo の .claude/ の下）
+
+
+def _ledger_rows() -> dict:
+    """入った台帳の plugins（{id: [行]}）。台帳が無ければ {}。在るのに読めない・形が違う時は ValueError。"""
     path = home() / "plugins" / "installed_plugins.json"
     try:
         table = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return [], []
+        return {}
     except (OSError, ValueError) as e:
         raise ValueError(f"入った台帳 {path} が読めない: {type(e).__name__}: {e}") from None
     rows = table.get("plugins", {}) if isinstance(table, dict) else None
     if not isinstance(rows, dict):
         raise ValueError(f"入った台帳 {path} の plugins の形が dict でない")
-    gone = []
-    for key, row in rows.items():
+    return rows
+
+
+def _drop_enabled(settings: Path, key: str) -> bool:
+    """repo の設定 file の enabledPlugins から key の行だけを消す（ほかの行・設定の形は替えない）。無ければ何もしない。
+    消せた・無かった＝True、在るのに読めない・書けない＝False。"""
+    try:
+        data = json.loads(settings.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError):
+        return False
+    on = data.get("enabledPlugins") if isinstance(data, dict) else None
+    if not isinstance(on, dict) or key not in on:
+        return True
+    del on[key]
+    try:
+        settings.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        return False
+    return True
+
+
+def _drop_copy(market: str, name: str) -> bool:
+    """畳んだ plugin の入った写し（~/.claude/plugins/cache/<目録>/<名>/＝skill・hook の本体）を消す。台帳にその名の行が
+    1 つも残っていない時だけ（どこかの scope で入っている間は消さない）。消せた・無かった＝True。"""
+    d = home() / "plugins" / "cache" / market / name
+    if not d.exists():
+        return True
+    shutil.rmtree(d, ignore_errors=True)
+    return not d.exists()
+
+
+def drop_gone(market: str, names: list[str]) -> tuple[list[str], list[str]]:
+    """入った台帳に在る目録 market の plugin のうち、取り直した名簿 names に無い物（土台が畳んだ plugin）を、入った
+    scope ごとに `claude plugin uninstall` で外す。(外した名, 外せなかった名)。目録 market の外の plugin（使う側が自分で
+    足した物）は見ない。名簿に在る物を替えるだけでは、畳んだ plugin が古い版のまま入り続け、その hook が次に立つ窓でも動く。
+    外した plugin の hook は、もう立っている窓でも hook の入口 hook_run.py が回さない（台帳に行が無く名簿にも無い）。
+    project・local scope で入った物は、その repo（行の projectPath）で外し、repo の .claude/ の設定の enabledPlugins の
+    その行も消す（CLI が残しても有効の行を残さない）。全部の scope で外れたら、入った写し（cache の dir＝skill の本体）も消す。
+    台帳が無ければ外す物は無い。在るのに読めない・形が違う時は ValueError（「外す物が無い」と読まない）。"""
+    gone = {}
+    for key, row in _ledger_rows().items():
         name, _, m = str(key).partition("@")
-        if m == market and name not in names and isinstance(row, list) \
-                and any(isinstance(r, dict) and r.get("scope") == "user" for r in row):
-            gone.append(name)
+        if m == market and name not in names and isinstance(row, list):
+            hits = [r for r in row if isinstance(r, dict) and r.get("scope") in ("user", *SCOPE_SETTINGS)]
+            if hits:
+                gone[name] = hits
     removed, left = [], []
     for name in sorted(gone):
-        r = claude("plugin", "uninstall", f"{name}@{market}", "--scope", "user")
-        (removed if r is not None and r.returncode == 0 else left).append(name)
+        key, ok = f"{name}@{market}", True
+        for r in gone[name]:
+            scope, repo = r.get("scope"), r.get("projectPath")
+            if scope != "user" and not (isinstance(repo, str) and Path(repo).is_dir()):
+                ok = False  # 外す repo が分からない・無い: 有効の行を消せたと読まない
+                continue
+            got = claude("plugin", "uninstall", key, "--scope", scope, cwd=None if scope == "user" else repo)
+            ok = ok and got is not None and got.returncode == 0
+            if scope != "user":
+                ok = _drop_enabled(Path(repo) / ".claude" / SCOPE_SETTINGS[scope], key) and ok
+        try:
+            still = bool(_ledger_rows().get(key))
+        except ValueError:
+            still = True
+        ok = ok and not still and _drop_copy(market, name)
+        (removed if ok else left).append(name)
     return removed, left
 
 
@@ -251,6 +307,50 @@ def save_state(state: dict) -> None:
             (d / f"setup-{state['catalog_sha']}.json").write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
     except OSError as e:  # 印が無いと起動の hook が「古い形の setup script」と取り違えるので、書けなかった事を残す
         print(f"✗ 入れた印を書けない（起動の時に古い形と取り違えられる）: {e}", file=sys.stderr)
+        return
+    prune(d, state.get("catalog_sha"), state.get("market"))
+
+
+KEEP_DAYS = 14  # 窓の記録と取り置きを残す日数（これより長く触られていない物は、もう立っていない窓の物）
+FIXED = {STATE, "refresh.json", "refresh.lock"}  # 記録の置き場で版・窓に依らず 1 つの物（消さない）
+
+
+def prune(d: Path, now_sha: str | None, market: str | None, now: float | None = None) -> list[Path]:
+    """版ごと・窓ごとの記録が積もらないよう、古い物を消す。消した物を返す（消せない物は黙って残す＝次の setup がまた見る）。
+    - setup-<版>.json: 今入れた版は残す。ほかの版は、その版の plugin core の入った写し（cache/<目録>/core/<版の頭 12 字>）が
+      まだ在り（その版で立った窓が動きうる＝起動の hook が版の名で記録を引く）、KEEP_DAYS より新しい間だけ残す。
+    - 窓の記録（<session>.json・.context）と照らしの取り置き（kaku の af-kaku-olds）: KEEP_DAYS より長く触られていない物。"""
+    now = time.time() if now is None else now
+    old = now - KEEP_DAYS * 86400
+    cache = home() / "plugins" / "cache" / (market or "") / "core"
+
+    def stale(f: Path) -> bool:
+        try:
+            return f.stat().st_mtime < old
+        except OSError:
+            return False
+
+    gone = []
+    for f in list(d.iterdir()) if d.is_dir() else []:
+        if f.name in FIXED or not f.is_file():
+            continue
+        if f.name.startswith("setup-") and f.suffix == ".json":
+            sha = f.name[len("setup-"):-len(".json")]
+            if sha == now_sha or (market and (cache / sha[:12]).is_dir() and not stale(f)):
+                continue
+        elif not (f.suffix in (".json", ".context") and stale(f)):
+            continue
+        gone.append(f)
+    olds = kaku._olds_cache_dir()
+    gone += [f for f in (olds.iterdir() if olds.is_dir() else []) if f.is_file() and stale(f)]
+    out = []
+    for f in gone:
+        try:
+            f.unlink()
+            out.append(f)
+        except OSError:
+            pass
+    return out
 
 
 def refresh(market: str) -> bool:
@@ -300,6 +400,7 @@ def main() -> int:
         claude("plugin", "update", f"{n}@{market}")  # 前の setup で入った古い物を名簿の版へ追いつかせる
     bad = []
     removed: list[str] = []
+    left: list[str] = []
     if fresh:  # 取り直せなかった古い名簿で外すと、後で足された plugin を外してしまう
         try:
             removed, left = drop_gone(market, names)
@@ -336,7 +437,7 @@ def main() -> int:
     else:
         notice(None)
     save_state({"entry": "scripts/setup_plugins.py", "market": market, "plugins": names, "missing": lack,
-                "stale": stale, "removed": removed, "refreshed": fresh, "catalog_sha": tip, "main_at_setup": at_setup, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
+                "stale": stale, "removed": removed, "left": left, "refreshed": fresh, "catalog_sha": tip, "main_at_setup": at_setup, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
     print(("✗ " + "。".join(bad) + "。 " + ROOT_CAUSE) if bad else f"✅ 土台の plugin {len(names)} 本が名簿の版 {tip[:12]} で入った")
     return 1 if bad else 0
 
