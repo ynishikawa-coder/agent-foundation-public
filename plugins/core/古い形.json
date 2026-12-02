@@ -246,6 +246,32 @@
       "pattern": "⏳\\ufe0f?\\s*待ち",
       "fix": "札は `💤待ち` にする（札の並びと意味の正本は核 §5）。札の写しを置かず核を名で指す",
       "example": "返事の 1 行目は ⏳待ち（作り物の窓）"
+    },
+    {
+      "id": "trial-flag",
+      "what": "本番の前の書かない試しの旗（--dry-run・--no-write・--rehearsal・--試し…・--書かない…）を道具に持つ形と、repo の script をその旗で回す手順。2026-12-02 のオーナーの決定で、確かめは本番の実のデータで行い間違いは本番で直す形に替えた（核 §3・細目 §3「本番で確かめる」）。守りの hook の見張り rehearsal が 1 段目で知らせ、使う側から消えたら 2 段目で止めに替える",
+      "files": [
+        "*.md",
+        "*.py",
+        "*.sh",
+        "*.js",
+        "*.mjs",
+        "*.cjs",
+        "*.ts",
+        "*.yml",
+        "*.yaml",
+        ":(exclude)tests/**",
+        ":(exclude)**/tests/**",
+        ":(exclude)**/test_*.py",
+        ":(exclude)CHANGELOG.md",
+        ":(exclude)**/CHANGELOG.md",
+        ":(exclude)CHANGELOG.d/**",
+        ":(exclude)**/古い形.json"
+      ],
+      "pattern": "(?:^|[\\s;&|(])(?:\\./|\\.\\./|(?:python3?|node|bash|sh|deno|bun|ruby|tsx|ts-node|uv run)\\s+(?:-\\S+\\s+)*\\S*\\.(?:py|[cm]?js|tsx?|sh|rb)\\b)[^\\n]*?\\s--(?:dry[-_]?run|no[-_]?write|rehearsal|試し|書かない)|(?:add_argument|add_option|\\.option)\\s*\\([^)\\n]*[\\\"'`]--(?:dry[-_]?run|no[-_]?write|rehearsal|試し|書かない)",
+      "fix": "試しの旗とそれを回す手順を畳み、欠けた値は元の資料で本番へ書いてから旗無しで本番を回し、結果を過去の実の結果と照らす（細目 §3「本番で確かめる」を名で指す）",
+      "example": "ap.add_argument(\"--dry-run\", action=\"store_true\")  # python3 tools/run.py --dry-run",
+      "reads": "commands"
     }
   ]
 }
