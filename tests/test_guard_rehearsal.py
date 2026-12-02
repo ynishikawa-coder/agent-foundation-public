@@ -72,3 +72,43 @@ def test_道具に試しの旗を足した手を知らせる(env, path, content)
 ])
 def test_文書と本番の旗と外の道具の呼び出しは通す(env, path, content):
     assert not told(env, write(path, content))
+
+
+# 旗の見分け方は 2 か所（見張りの命令の読み・古い形の一覧の行 trial-flag）に在る。行は 1 本の正規表現で使う側の file を
+# 照らすので、同じ命令の並びに両方を当て、ずれ（外の道具の旗に当たる・repo の script を見落とす）を落とす。
+import importlib.util  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load(name, rel):
+    spec = importlib.util.spec_from_file_location(name, _ROOT / rel)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_rehearsal = _load("rehearsal_for_olds", "plugins/guard/scripts/rehearsal.py")
+_kaku = _load("kaku_for_olds", "plugins/core/scripts/kaku.py")
+_ROW = next(r for r in _kaku.olds_table() if r["id"] == "trial-flag")
+
+
+@pytest.mark.parametrize("cmd,hit", [
+    (f"./tools/x.py {DRY}", True),
+    (f"python3 tools/run.py {DRY}", True),
+    (f"cd tools && python3 run.py {DRY}", True),
+    (f"TZ=Asia/Tokyo uv run tools/run.py {TRY}", True),
+    (f"kubectl apply -f ./k8s {DRY}=client", False),
+    (f"helm upgrade app ./chart {DRY}", False),
+    (f"rsync -av ./dist/ host:/srv {DRY}", False),
+    (f"cd ./web && npm publish {DRY}", False),
+    (f"./build.sh && npm publish {DRY}", False),
+    (f"python3 -m pip install . {DRY}", False),
+    ("python3 tools/run.py --month 2026-11", False),
+])
+def test_古い形の行と見張りは同じ命令に同じ答え(cmd, hit):
+    assert bool(_rehearsal.check_bash(cmd)) is hit
+    for rel in ("docs/手順.md", "run.sh"):
+        text = f"```sh\n{cmd}\n```\n" if rel.endswith(".md") else cmd + "\n"
+        assert _kaku.old_hit(_ROW, rel, text) is hit, (rel, cmd)
