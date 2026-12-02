@@ -249,7 +249,7 @@
     },
     {
       "id": "trial-flag",
-      "what": "本番の前の書かない試しの旗（--dry-run・--no-write・--rehearsal・--試し…・--書かない…）を道具に持つ形と、repo の script をその旗で回す手順。2026-12-02 のオーナーの決定で、確かめは本番の実のデータで行い間違いは本番で直す形に替えた（核 §3・細目 §3「本番で確かめる」）。守りの hook の見張り rehearsal が 1 段目で知らせ、使う側から消えたら 2 段目で止めに替える",
+      "what": "本番の前の書かない試しの旗（--dry-run・--no-write・--rehearsal・--試し…・--書かない…）を道具に持つ形と、repo の script をその旗で回す手順。2026-12-02 のオーナーの決定で、確かめは本番の実のデータで行い間違いは本番で直す形に替えた（核 §3・細目 §3「本番で確かめる」）。守りの hook の見張り rehearsal がこの行をそのまま読んで 1 段目で知らせ（見張りと行は同じ 1 つの定義）、使う側から消えたら 2 段目で止めに替える",
       "files": [
         "*.md",
         "*.py",
@@ -258,6 +258,11 @@
         "*.mjs",
         "*.cjs",
         "*.ts",
+        "*.tsx",
+        "*.jsx",
+        "*.bash",
+        "*.rb",
+        "*.go",
         "*.yml",
         "*.yaml",
         ":(exclude)tests/**",
@@ -268,7 +273,7 @@
         ":(exclude)CHANGELOG.d/**",
         ":(exclude)**/古い形.json"
       ],
-      "pattern": "(?mi)(?:^|[;&|(`]|^[ \\t]*-?[ \\t]*run:)[ \\t]*(?:(?:sudo|env|exec|nice|time|timeout[ \\t]+\\S+|\\w+=\\S*)[ \\t]+)*(?:\\.\\.?/\\S*|(?:uv[ \\t]+run[ \\t]+)?[^\\s;&|`]*/\\S*\\.(?:py|[cm]?js|tsx?|sh|rb)\\b|(?:uv[ \\t]+run[ \\t]+|npx[ \\t]+)?(?:python3?(?:\\.\\d+)?|node|bash|sh|zsh|deno|bun|ruby|tsx|ts-node)[ \\t]+(?:-(?![mc]\\b)\\S+[ \\t]+)*\\S*\\.(?:py|[cm]?js|tsx?|sh|rb)\\b)(?:\\\\\\n|[^\\n;&|`])*?(?:[ \\t]|\\\\\\n)--(?:dry[-_]?run|no[-_]?write|rehearsal|試し|書かない)|(?:add_argument|add_option|\\.option)\\s*\\([^)]*?[\\\"'`]--(?:dry[-_]?run|no[-_]?write|rehearsal|試し|書かない)|^[ \\t]*(?:[\\w\\\"'*|-]+\\|)?\\\"?--(?:dry[-_]?run|no[-_]?write|rehearsal|試し|書かない)\\S*?\\\"?(?:\\|[^)\\n]*)?\\)",
+      "pattern": "(?mi)(?:^|[;&|(`]|^[ \\t]*-?[ \\t]*run:)[ \\t]*(?:(?:sudo|env|exec|nice|time|timeout[ \\t]+\\S+|\\w+=\\S*)[ \\t]+)*(?:\\.\\.?/\\S*|(?:uv[ \\t]+run[ \\t]+)?[^\\s;&|`]*/\\S*\\.(?:py|[cm]?jsx?|tsx?|sh|bash|rb|go)\\b|(?:uv[ \\t]+run[ \\t]+|npx[ \\t]+)?(?:python3?(?:\\.\\d+)?|node|bash|sh|zsh|deno|bun|ruby|tsx|ts-node)[ \\t]+(?:-(?![mc]\\b)\\S+[ \\t]+)*\\S*\\.(?:py|[cm]?jsx?|tsx?|sh|bash|rb|go)\\b)(?:\\\\\\n|[^\\n;&|`])*?(?:[ \\t]|\\\\\\n)--(?:dry[-_]?run|no[-_]?write|rehearsal|試し|書かない)|(?:add_argument|add_option|\\.option)\\s*\\([^)]*?[\\\"'`]--(?:dry[-_]?run|no[-_]?write|rehearsal|試し|書かない)|^[ \\t]*(?:[\\w\\\"'*|-]+\\|)?\\\"?--(?:dry[-_]?run|no[-_]?write|rehearsal|試し|書かない)\\S*?\\\"?(?:\\|[^)\\n]*)?\\)",
       "fix": "試しの旗とそれを回す手順を畳み、欠けた値は元の資料で本番へ書いてから旗無しで本番を回し、結果を過去の実の結果と照らす（細目 §3「本番で確かめる」を名で指す）",
       "example": "ap.add_argument(\"--dry-run\", action=\"store_true\")  # python3 tools/run.py --dry-run",
       "reads": "commands"

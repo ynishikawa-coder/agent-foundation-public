@@ -4,117 +4,119 @@
 課題: 書かない試しの旗で回し、仮の値や作り物のデータで通した結果を「確かめた」と報告し、本番の誤りが残った。
 原因: 試しの旗（--dry-run など）を持つ道具と、それを回す手順が土台と各 repo に在り、試しが確かめの代わりに使えた。
 
-1 段目（CONTRIBUTING §8）: 使う側に試しの旗の道具と手順が残る間は止めず知らせる。使う側に残った形は古い形の一覧
-（plugins/core/古い形.json の行 trial-flag）が起動の時に名指す。使う側から消えたのを kaku.py olds で確かめたら、
-2 段目でこの見張りを pre（止める）へ替える。
-知らせる: ① Bash で repo の script（python・node・bash などで path を回す形か ./ ../ の形）を試しの旗つきで回した時
-  ② 道具の file（.py・.js・.ts・.sh など）へ試しの旗の定義（add_argument・option・case の枝）を書いた時
-試しの旗: --dry-run・--dryrun・--no-write・--rehearsal・--試し…・--書かない…（_ と - の違いも同じ）
-通す: git・npm・kubectl など repo の外の道具が自分で持つ旗（/usr/bin/git のような絶対 path も）、`python -m <mod>` の形、
-  引用符の中・heredoc の本文の語（commit の文や文書に旗の名を書くのは回す手でない）。
+形の定義は 1 つ: 古い形の一覧（plugins/core/古い形.json）の行 trial-flag と、その照らし方（kaku.py の old_view）。
+この見張りは入った土台と同じ版の行をそのまま読む（旗・命令・旗の定義の形をここに写さない）。だから見張りが知らせる
+形は、起動の時に行が使う側で名指す形の中に必ず在る。
+1 段目（CONTRIBUTING §8）: 使う側に試しの旗の道具と手順が残る間は止めず知らせる。使う側から消えたのを kaku.py olds で
+確かめたら、2 段目でこの見張りを pre（止める）へ替える。
+知らせる: ① Bash の命令（.sh の中身として読む）に行が当たった時。ただし当たりの頭が引用符の中・heredoc の本文に在る物は
+  知らせない（commit の文や渡す字に旗の名を書くのは回す手でない）＝行より狭くだけ倒す
+  ② 行の files に入る file へ書いた中身（Write・Edit の新しい字）に行が当たった時
 射程の外（正直に書く）: 仮の値で回す・作り物のデータで端から端まで通すは形で見分けられない＝核と細目 §3 の決まりで持つ。
-判定できない時は知らせない（1 つの不具合で作業を乱さない）。
+行と照らし方が見つからない時は見張りの壊れとして名指す（黙って通さない）。
 """
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
-import shlex
+from pathlib import Path
 
-FLAG = r"--?(?:dry[-_]?run|no[-_]?write|rehearsal|試し[^\s\"'`=)|]*|書かない[^\s\"'`=)|]*)"
-FLAG_RE = re.compile(r"^" + FLAG + r"(?:=.*)?$", re.I)
-# 旗の定義の形: add_argument("-n", "--dry-run" …)／.option("--dry-run" …)／add_option(…)／sh の case の枝
-DEF_RE = re.compile(
-    r"(?:add_argument|add_option|\.option|click\.option)\s*\(\s*(?:[\"'][^\"']*[\"']\s*,\s*)*[\"'`]" + FLAG + r"[\"'`]"
-    r"|^\s*(?:[\w\"'*|-]+\|)?\"?" + FLAG + r"\"?(?:\|[^)]*)?\)", re.I | re.M)
-CODE_EXT = re.compile(r"\.(py|[cm]?js|jsx|tsx?|sh|bash|rb|go)$", re.I)
-RUNNERS = {"python", "python3", "node", "bash", "sh", "zsh", "deno", "bun", "ruby", "tsx", "ts-node"}
-PREFIX = {"sudo", "env", "timeout", "nice", "time", "exec"}
+import guard_common as G
+
+ROW_ID = "trial-flag"
+KAKU_REL = os.path.join("plugins", "core", "scripts", "kaku.py")
+OLDS_REL = os.path.join("plugins", "core", "古い形.json")
+COMMAND_AS = "命令.sh"           # Bash の命令は .sh の中身として行に当てる
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit"}
 CONTENT_KEYS = ("content", "new_string")
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([\w-]+)\1")
+FLAG_WORD = re.compile(r"--[^\s\"'`=)|,]*(?:dry|write|rehearsal|試し|書かない)[^\s\"'`=)|,]*", re.I)
 
 # この見張りが回る出来事と関数（guard.py がこの宣言を読んで回す＝入口の一覧に足さない）
 HOOKS = {"post": "notice"}
 
+_LOADED = None
 
-def _drop_heredocs(cmd):
-    """heredoc の本文の行を落とす（本文は命令でなく、渡す字）。"""
-    out, end = [], None
-    for line in cmd.split("\n"):
+
+def row():
+    """(照らし方の kaku, 行 trial-flag)。入った guard と同じ版の土台から読む。読めなければ例外（見張りの壊れ）。"""
+    global _LOADED
+    if _LOADED is None:
+        kaku_path = G.foundation_file(KAKU_REL)
+        olds_path = G.foundation_file(OLDS_REL)
+        if not kaku_path or not olds_path:
+            raise RuntimeError("古い形の行 trial-flag と照らし方（plugins/core）が見つからない" + G.miss_note())
+        kaku = G.load_module("af_core_kaku_for_rehearsal", kaku_path)
+        rows = [r for r in kaku.olds_table(Path(olds_path)) if r["id"] == ROW_ID]
+        if not rows:
+            raise RuntimeError(f"古い形の一覧に行 {ROW_ID} が無い")
+        _LOADED = (kaku, rows[0])
+    return _LOADED
+
+
+def _masked(text):
+    """引用符の中と heredoc の本文の字の位置（そこが頭の当たりは回す手でない）。"""
+    out, q, end, i = set(), "", None, 0
+    lines = text.split("\n")
+    pos = 0
+    for line in lines:
         if end is not None:
+            out.update(range(pos, pos + len(line) + 1))
             if line.strip() == end:
                 end = None
+            pos += len(line) + 1
             continue
-        out.append(line)
-        m = HEREDOC.search(line)
-        if m:
-            end = m.group(2)
-    return "\n".join(out)
-
-
-def segments(cmd):
-    """命令を ; | & 改行で切る。引用符の中と \\ の後の字では切らない。"""
-    segs, cur, q, i = [], [], "", 0
-    s = _drop_heredocs(cmd)
-    while i < len(s):
-        c = s[i]
-        if c == "\\" and q != "'" and i + 1 < len(s):
-            cur.append(s[i:i + 2])
-            i += 2
-            continue
-        if q:
-            q = "" if c == q else q
-        elif c in "'\"":
-            q = c
-        elif c in ";|&\n":
-            segs.append("".join(cur))
-            cur = []
+        i = 0
+        while i < len(line):
+            c = line[i]
+            if c == "\\" and q != "'" and i + 1 < len(line):
+                if q:
+                    out.update((pos + i, pos + i + 1))
+                i += 2
+                continue
+            if q:
+                out.add(pos + i)
+                if c == q:
+                    q = ""
+            elif c in "'\"":
+                q = c
+                out.add(pos + i)
             i += 1
-            continue
-        cur.append(c)
-        i += 1
-    segs.append("".join(cur))
-    return [x.strip() for x in segs if x.strip()]
-
-
-def _words(seg):
-    try:
-        return shlex.split(seg, comments=True)
-    except ValueError:
-        return seg.split()
-
-
-def _runs_repo_script(words):
-    """語の並びが repo の script を回す形なら True（git・npm など外の道具の旗は見ない）。"""
-    i = 0
-    while i < len(words) and (re.fullmatch(r"\w+=.*", words[i]) or words[i] in PREFIX or re.fullmatch(r"-\w+|\d+[smh]?", words[i])):
-        i += 1
-    if words[i:i + 2] == ["uv", "run"]:
-        i += 2
-    elif words[i:i + 1] == ["npx"] and words[i + 1:i + 2] in (["tsx"], ["ts-node"]):
-        i += 1
-    if i >= len(words):
-        return False
-    head = words[i]
-    base = os.path.basename(head)
-    if re.fullmatch(r"python3(\.\d+)?|python", base) or base in RUNNERS:
-        if "-m" in words[i + 1:i + 3] or "-c" in words[i + 1:i + 3]:
-            return False
-        rest = [w for w in words[i + 1:] if not w.startswith("-")]
-        return bool(rest) and ("/" in rest[0] or bool(CODE_EXT.search(rest[0])))
-    if head.startswith(("./", "../")):
-        return True
-    return "/" in head and bool(CODE_EXT.search(head))     # 絶対 path・~/ も、道具の file の形だけ repo の script と読む
+        if q:
+            out.add(pos + len(line))
+        m = HEREDOC.search(line)
+        if m and not q:
+            end = m.group(2)
+        pos += len(line) + 1
+    return out
 
 
 def check_bash(cmd):
-    for seg in segments(cmd):
-        words = _words(seg)
-        flags = [w for w in words if FLAG_RE.match(w)]
-        if flags and _runs_repo_script(words):
-            return reason("回した命令: " + seg, flags[0])
-    return ""
+    kaku, r = row()
+    view = kaku.old_view(r, COMMAND_AS, cmd)
+    masked = _masked(view)
+    pos = 0
+    while True:
+        m = r["re"].search(view, pos)
+        if not m:
+            return ""
+        if m.start() not in masked:
+            return reason("回した命令: " + m.group(0).strip(), _flag(m.group(0)))
+        pos = m.start() + 1
+
+
+def _in_files(r, path):
+    """file が行の files（git の pathspec の * と :(exclude)）に入るか。外す方は広めに当てる（見張りを行より広げない）。"""
+    rel = path
+    if os.path.isabs(path):
+        rel = os.path.relpath(path, G._repo_root(os.path.dirname(path)))
+    rel = rel.replace(os.sep, "/")
+    inc = [p for p in r["files"] if not p.startswith(":(exclude)")]
+    exc = [p[len(":(exclude)"):] for p in r["files"] if p.startswith(":(exclude)")]
+    if not any(fnmatch.fnmatchcase(rel, p) for p in inc):
+        return False
+    return not any(fnmatch.fnmatchcase(rel, p) or fnmatch.fnmatchcase("x/" + rel, p) for p in exc)
 
 
 def _payload(ti):
@@ -123,6 +125,19 @@ def _payload(ti):
         if isinstance(e, dict):
             parts += [e[k] for k in CONTENT_KEYS if isinstance(e.get(k), str)]
     return "\n".join(parts)
+
+
+def check_write(path, content):
+    kaku, r = row()
+    if not path or not content or not _in_files(r, path):
+        return ""
+    m = r["re"].search(kaku.old_view(r, path, content))
+    return reason("書いた file: " + path, _flag(m.group(0))) if m else ""
+
+
+def _flag(text):
+    words = FLAG_WORD.findall(text)
+    return words[-1] if words else text.strip()
 
 
 def reason(where, flag):
@@ -149,11 +164,4 @@ def notice(data, vals):
         return check_bash(cmd) if isinstance(cmd, str) else ""
     if tool not in WRITE_TOOLS:
         return ""
-    path = str(ti.get("file_path") or "")
-    if not CODE_EXT.search(path):
-        return ""
-    m = DEF_RE.search(_payload(ti))
-    if not m:
-        return ""
-    flag = re.search(FLAG, m.group(0), re.I).group(0)
-    return reason("書いた file: " + path, flag)
+    return check_write(str(ti.get("file_path") or ""), _payload(ti))

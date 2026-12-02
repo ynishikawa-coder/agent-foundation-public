@@ -74,9 +74,10 @@ def test_文書と本番の旗と外の道具の呼び出しは通す(env, path,
     assert not told(env, write(path, content))
 
 
-# 旗の見分け方は 2 か所（見張りの命令の読み・古い形の一覧の行 trial-flag）に在る。行は 1 本の正規表現で使う側の file を
-# 照らすので、同じ命令の並びに両方を当て、ずれ（外の道具の旗に当たる・repo の script を見落とす）を落とす。
+# 形の定義は古い形の一覧の行 trial-flag 1 つで、見張りはその行を読む。見張りが知らせる物は行が使う側で名指す物の中に
+# 在る（見張り ⊆ 行）事と、行が名指す回す手を見張りも知らせる事を、同じ並びに両方を当てて見る。
 import importlib.util  # noqa: E402
+import sys  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -89,9 +90,17 @@ def _load(name, rel):
     return mod
 
 
+sys.path.insert(0, str(_ROOT / "plugins" / "guard" / "scripts"))
 _rehearsal = _load("rehearsal_for_olds", "plugins/guard/scripts/rehearsal.py")
 _kaku = _load("kaku_for_olds", "plugins/core/scripts/kaku.py")
 _ROW = next(r for r in _kaku.olds_table() if r["id"] == "trial-flag")
+
+
+def test_見張りは古い形の行をそのまま読む():
+    kaku, row = _rehearsal.row()
+    assert row["id"] == "trial-flag" and row["re"].pattern == _ROW["re"].pattern
+    for name in ("FLAG", "FLAG_RE", "DEF_RE", "CODE_EXT"):
+        assert not hasattr(_rehearsal, name), name   # 形を見張りに写さない
 
 
 @pytest.mark.parametrize("cmd,hit", [
@@ -109,6 +118,11 @@ _ROW = next(r for r in _kaku.olds_table() if r["id"] == "trial-flag")
     (f"python3 tools/run.py \\\n  {DRY}", True),
     ("./tools/x.py " + DRY.upper(), True),
     (f"./tools/x.py\necho {DRY}", False),
+    (f"(./tools/x.py {DRY})", True),
+    (f"out=$(./tools/x.py {DRY})", True),
+    (f"./gradlew build {DRY}", True),
+    (f"node_modules/.bin/tsc {DRY}", False),
+    (f"bash scripts/deploy.bash {DRY}", True),
 ])
 def test_古い形の行と見張りは同じ命令に同じ答え(cmd, hit):
     assert bool(_rehearsal.check_bash(cmd)) is hit
@@ -117,17 +131,39 @@ def test_古い形の行と見張りは同じ命令に同じ答え(cmd, hit):
         assert _kaku.old_hit(_ROW, rel, text) is hit, (rel, cmd)
 
 
+@pytest.mark.parametrize("cmd", [
+    f'git commit -m "道具を直した; ./run.sh {DRY} を消した"',
+    f"git commit -F - <<'EOF'\n直した\n./run.sh {DRY} | 消した\nEOF",
+    f"echo 'python3 tools/run.py {DRY}' > note.txt",
+])
+def test_見張りは引用符と_heredoc_の中を回す手と読まない(cmd):
+    assert not _rehearsal.check_bash(cmd)
+
+
 @pytest.mark.parametrize("rel,text,hit", [
     ("tools/a.py", f'ap.add_argument(\n    "{DRY}", action="store_true")\n', True),
     ("tools/a.py", f'ap.add_argument("-n", "{DRY}")\n', True),
     ("tools/a.js", f'program.option("{DRY}")\n', True),
+    ("tools/a.tsx", f'program.option("{DRY}")\n', True),
     ("tools/x.sh", f'case "$1" in\n  -n|{DRY}) N=1;;\nesac\n', True),
+    ("tools/x.bash", f'case "$1" in\n  {DRY}) N=1;;\nesac\n', True),
     ("tools/a.py", 'ap.add_argument("--month")\n', False),
     ("tools/a.py", f'subprocess.run(["git", "push", "{DRY}"])\n', False),
+    ("docs/手順.md", f'ap.add_argument("{DRY}")\n', False),
 ])
-def test_古い形の行と見張りは同じ旗の定義に同じ答え(rel, text, hit):
-    assert bool(_rehearsal.DEF_RE.search(text)) is hit
+def test_古い形の行と見張りは同じ書いた_file_に同じ答え(rel, text, hit):
+    assert bool(_rehearsal.check_write(rel, text)) is hit, (rel, text)
     assert _kaku.old_hit(_ROW, rel, text) is hit, (rel, text)
+
+
+@pytest.mark.parametrize("rel,text", [
+    ("tests/test_a.py", f'ap.add_argument("{DRY}")\n'),
+    ("CHANGELOG.md", f"```sh\n./run.sh {DRY}\n```\n"),
+    ("notes.txt", f"./run.sh {DRY}\n"),
+    ("/tmp/x/tools/plugins/core/古い形.json", f'"./run.sh {DRY}"\n'),
+])
+def test_見張りは行の_files_の外へ書いた物を知らせない(rel, text):
+    assert not _rehearsal.check_write(rel, text)
 
 
 @pytest.mark.parametrize("text,hit", [
@@ -137,3 +173,4 @@ def test_古い形の行と見張りは同じ旗の定義に同じ答え(rel, te
 ])
 def test_古い形の行は_ci_の_run_の命令も名指す(text, hit):
     assert _kaku.old_hit(_ROW, ".github/workflows/ci.yml", text) is hit
+    assert bool(_rehearsal.check_write(".github/workflows/ci.yml", text)) is hit
