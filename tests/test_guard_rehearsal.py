@@ -174,3 +174,53 @@ def test_見張りは行の_files_の外へ書いた物を知らせない(rel, t
 def test_古い形の行は_ci_の_run_の命令も名指す(text, hit):
     assert _kaku.old_hit(_ROW, ".github/workflows/ci.yml", text) is hit
     assert bool(_rehearsal.check_write(".github/workflows/ci.yml", text)) is hit
+
+
+def _edit_in_repo(tmp_path, rel, before, old, new):
+    """git の作業の木に before の file を置き、Edit（old→new）を当てた後の disk で見張りの知らせを返す。"""
+    (tmp_path / ".git").mkdir(exist_ok=True)
+    f = tmp_path / rel
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(before.replace(old, new, 1), encoding="utf-8")
+    ti = {"file_path": str(f), "old_string": old, "new_string": new}
+    return _rehearsal.notice({"tool_name": "Edit", "tool_input": ti}, {}), f
+
+
+@pytest.mark.parametrize("rel,before,old,new", [
+    ("tools/x.sh", "echo a\n# TODO\n", "TODO", f"./run.sh {DRY}"),
+    ("tools/a.py", '"""道具。\n\n説明\n"""\nimport sys\n', "説明", f"Usage:\n  ./run.py {DRY}"),
+    ("tools/a.py", '"""道具。\n\n説明\n"""\nimport sys\n', "説明", f'ap.add_argument("{DRY}")'),
+    ("tools/a.js", "/*\n説明\n*/\nconst a = 1;\n", "説明", f"program.option('{DRY}')"),
+])
+def test_見張りは_edit_を書いた後の_file_で読み_注釈の中は知らせない(tmp_path, rel, before, old, new):
+    told_text, f = _edit_in_repo(tmp_path, rel, before, old, new)
+    assert not told_text
+    assert _kaku.old_hit(_ROW, rel, f.read_text(encoding="utf-8")) is False
+
+
+@pytest.mark.parametrize("rel,before,old,new", [
+    ("tools/a.py", "import argparse\nap = argparse.ArgumentParser()\nX = 1\n", "X = 1", f'ap.add_argument("{DRY}")'),
+    ("tools/x.sh", "echo a\nTODO\n", "TODO", f"./run.sh {DRY}"),
+])
+def test_見張りは_edit_で足した回す手と旗の定義を知らせる(tmp_path, rel, before, old, new):
+    told_text, f = _edit_in_repo(tmp_path, rel, before, old, new)
+    assert told_text
+    assert _kaku.old_hit(_ROW, rel, f.read_text(encoding="utf-8")) is True
+
+
+def test_見張りは前から在る旗を_edit_のたびに知らせない(tmp_path):
+    before = f'import argparse\nap = argparse.ArgumentParser()\nap.add_argument("{DRY}")\nX = 1\n'
+    told_text, _ = _edit_in_repo(tmp_path, "tools/a.py", before, "X = 1", "X = 2")
+    assert not told_text
+
+
+def test_見張りは_git_の木の外の_file_を知らせない(tmp_path):
+    f = tmp_path / "tests" / "run.py"
+    f.parent.mkdir()
+    f.write_text(f'ap.add_argument("{DRY}")\n', encoding="utf-8")
+    ti = {"file_path": str(f), "content": f.read_text(encoding="utf-8")}
+    assert not _rehearsal.notice({"tool_name": "Write", "tool_input": ti}, {})
+    (tmp_path / "tools").mkdir()
+    g = tmp_path / "tools" / "run.py"
+    g.write_text(ti["content"], encoding="utf-8")
+    assert not _rehearsal.notice({"tool_name": "Write", "tool_input": {"file_path": str(g), "content": ti["content"]}}, {})

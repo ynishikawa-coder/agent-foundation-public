@@ -11,7 +11,9 @@
 確かめたら、2 段目でこの見張りを pre（止める）へ替える。
 知らせる: ① Bash の命令（.sh の中身として読む）に行が当たった時。ただし当たりの頭が引用符の中・heredoc の本文に在る物は
   知らせない（commit の文や渡す字に旗の名を書くのは回す手でない）＝行より狭くだけ倒す
-  ② 行の files に入る file へ書いた中身（Write・Edit の新しい字）に行が当たった時
+  ② 行の files に入る file（git の作業の木の中）を書いた後の中身に行が当たり、書く前より当たりが増えた時
+  （Edit の新しい字だけを読むと、周りの注釈・docstring を落として行より広く当たる。だから書いた後の file を行と
+  同じ読み方で読み、書く前の中身は Edit を戻して組む）
 射程の外（正直に書く）: 仮の値で回す・作り物のデータで端から端まで通すは形で見分けられない＝核と細目 §3 の決まりで持つ。
 行と照らし方が見つからない時は見張りの壊れとして名指す（黙って通さない）。
 """
@@ -29,7 +31,6 @@ KAKU_REL = os.path.join("plugins", "core", "scripts", "kaku.py")
 OLDS_REL = os.path.join("plugins", "core", "古い形.json")
 COMMAND_AS = "命令.sh"           # Bash の命令は .sh の中身として行に当てる
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit"}
-CONTENT_KEYS = ("content", "new_string")
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([\w-]+)\1")
 FLAG_WORD = re.compile(r"--[^\s\"'`=)|,]*(?:dry|write|rehearsal|試し|書かない)[^\s\"'`=)|,]*", re.I)
 
@@ -44,9 +45,10 @@ def row():
     global _LOADED
     if _LOADED is None:
         kaku_path = G.foundation_file(KAKU_REL)
-        olds_path = G.foundation_file(OLDS_REL)
+        note = "" if kaku_path else G.miss_note()   # 次の探しが理由を消す前に取っておく
+        olds_path = G.foundation_file(OLDS_REL) if kaku_path else ""
         if not kaku_path or not olds_path:
-            raise RuntimeError("古い形の行 trial-flag と照らし方（plugins/core）が見つからない" + G.miss_note())
+            raise RuntimeError("古い形の行 trial-flag と照らし方（plugins/core）が見つからない" + (note or G.miss_note()))
         kaku = G.load_module("af_core_kaku_for_rehearsal", kaku_path)
         rows = [r for r in kaku.olds_table(Path(olds_path)) if r["id"] == ROW_ID]
         if not rows:
@@ -107,10 +109,14 @@ def check_bash(cmd):
 
 
 def _in_files(r, path):
-    """file が行の files（git の pathspec の * と :(exclude)）に入るか。外す方は広めに当てる（見張りを行より広げない）。"""
+    """file が行の files（git の pathspec の * と :(exclude)）に入るか。行は git の作業の木の中の file だけを読むので、
+    絶対 path で木の外の file は入れない。外す方は広めに当てる（見張りを行より広げない）。"""
     rel = path
     if os.path.isabs(path):
-        rel = os.path.relpath(path, G._repo_root(os.path.dirname(path)))
+        root = G._repo_root(os.path.dirname(path))
+        if not os.path.exists(os.path.join(root, ".git")):
+            return False
+        rel = os.path.relpath(path, root)
     rel = rel.replace(os.sep, "/")
     inc = [p for p in r["files"] if not p.startswith(":(exclude)")]
     exc = [p[len(":(exclude)"):] for p in r["files"] if p.startswith(":(exclude)")]
@@ -119,20 +125,47 @@ def _in_files(r, path):
     return not any(fnmatch.fnmatchcase(rel, p) or fnmatch.fnmatchcase("x/" + rel, p) for p in exc)
 
 
-def _payload(ti):
-    parts = [ti[k] for k in CONTENT_KEYS if isinstance(ti.get(k), str)]
-    for e in ti.get("edits") or []:
-        if isinstance(e, dict):
-            parts += [e[k] for k in CONTENT_KEYS if isinstance(e.get(k), str)]
-    return "\n".join(parts)
+def _edits(ti):
+    """(前の字, 新しい字, 全部替えか) の並び（Edit と MultiEdit）。"""
+    if isinstance(ti.get("edits"), list):
+        items = [e for e in ti["edits"] if isinstance(e, dict)]
+    else:
+        items = [ti]
+    return [(str(e.get("old_string") or ""), str(e.get("new_string") or ""), bool(e.get("replace_all")))
+            for e in items if isinstance(e.get("new_string"), str)]
 
 
-def check_write(path, content):
+def _before(after, edits):
+    """書いた後の中身から Edit を逆に当てて書く前の中身を組む。組めなければ None。"""
+    text = after
+    for old, new, every in reversed(edits):
+        if not new or new not in text:
+            return None
+        text = text.replace(new, old) if every else text.replace(new, old, 1)
+    return text
+
+
+def _after(path, ti, tool):
+    """書いた後の file の中身（PostToolUse なので disk の物）。読めなければ Write は渡した中身、ほかは None。"""
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        content = ti.get("content")
+        return content if tool == "Write" and isinstance(content, str) else None
+
+
+def check_write(path, after, before=""):
+    """書いた後の中身 after を行と同じ読み方で読み、書く前 before より当たりが増えたら知らせる。"""
     kaku, r = row()
-    if not path or not content or not _in_files(r, path):
+    if not path or not after or not _in_files(r, path):
         return ""
-    m = r["re"].search(kaku.old_view(r, path, content))
-    return reason("書いた file: " + path, _flag(m.group(0))) if m else ""
+    hits = r["re"].findall(kaku.old_view(r, path, after))
+    if not hits:
+        return ""
+    if before and len(r["re"].findall(kaku.old_view(r, path, before))) >= len(hits):
+        return ""
+    m = r["re"].search(kaku.old_view(r, path, after))
+    return reason("書いた file: " + path, _flag(m.group(0)))
 
 
 def _flag(text):
@@ -164,4 +197,11 @@ def notice(data, vals):
         return check_bash(cmd) if isinstance(cmd, str) else ""
     if tool not in WRITE_TOOLS:
         return ""
-    return check_write(str(ti.get("file_path") or ""), _payload(ti))
+    path = str(ti.get("file_path") or "")
+    after = _after(path, ti, tool) if path else None
+    if after is None:
+        return ""
+    if tool == "Write":
+        return check_write(path, after)
+    before = _before(after, _edits(ti))
+    return check_write(path, after, before) if before is not None else ""
