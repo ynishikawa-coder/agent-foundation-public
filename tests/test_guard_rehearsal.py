@@ -106,9 +106,34 @@ _ROW = next(r for r in _kaku.olds_table() if r["id"] == "trial-flag")
     (f"./build.sh && npm publish {DRY}", False),
     (f"python3 -m pip install . {DRY}", False),
     ("python3 tools/run.py --month 2026-11", False),
+    (f"python3 tools/run.py \\\n  {DRY}", True),
+    ("./tools/x.py " + DRY.upper(), True),
+    (f"./tools/x.py\necho {DRY}", False),
 ])
 def test_古い形の行と見張りは同じ命令に同じ答え(cmd, hit):
     assert bool(_rehearsal.check_bash(cmd)) is hit
     for rel in ("docs/手順.md", "run.sh"):
         text = f"```sh\n{cmd}\n```\n" if rel.endswith(".md") else cmd + "\n"
         assert _kaku.old_hit(_ROW, rel, text) is hit, (rel, cmd)
+
+
+@pytest.mark.parametrize("rel,text,hit", [
+    ("tools/a.py", f'ap.add_argument(\n    "{DRY}", action="store_true")\n', True),
+    ("tools/a.py", f'ap.add_argument("-n", "{DRY}")\n', True),
+    ("tools/a.js", f'program.option("{DRY}")\n', True),
+    ("tools/x.sh", f'case "$1" in\n  -n|{DRY}) N=1;;\nesac\n', True),
+    ("tools/a.py", 'ap.add_argument("--month")\n', False),
+    ("tools/a.py", f'subprocess.run(["git", "push", "{DRY}"])\n', False),
+])
+def test_古い形の行と見張りは同じ旗の定義に同じ答え(rel, text, hit):
+    assert bool(_rehearsal.DEF_RE.search(text)) is hit
+    assert _kaku.old_hit(_ROW, rel, text) is hit, (rel, text)
+
+
+@pytest.mark.parametrize("text,hit", [
+    (f"    - run: python scripts/x.py {DRY}\n", True),
+    (f"      run: ./x.sh {DRY}\n", True),
+    (f"      run: kubectl apply -f k8s {DRY}\n", False),
+])
+def test_古い形の行は_ci_の_run_の命令も名指す(text, hit):
+    assert _kaku.old_hit(_ROW, ".github/workflows/ci.yml", text) is hit
