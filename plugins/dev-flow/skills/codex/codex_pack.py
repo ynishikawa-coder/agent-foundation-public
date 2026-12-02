@@ -32,7 +32,7 @@
   entropy_allow（止めない高エントロピーの塊の並び。"sha256:<指紋 12 字以上>" は塊の sha256 の頭に当て、
   それ以外は塊の全体に当てる正規表現）
 
-exit: 0=パックを作った（--dry-run は判定だけ）／1=中止（秘密・送り先の不許可・入力の不正）。
+exit: 0=パックを作った／1=中止（秘密・送り先の不許可・入力の不正）。
 """
 from __future__ import annotations
 
@@ -412,7 +412,6 @@ def main(argv=None) -> int:
     ap.add_argument("--out-dir", help="パックの置き場（値の表の pack_dir より先）")
     ap.add_argument("--values", help="値の表の path（既定は SKILL_VALUES → repo の根の config/skill-values.json）")
     ap.add_argument("--today", help=argparse.SUPPRESS)
-    ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     try:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", a.task):
@@ -425,7 +424,7 @@ def main(argv=None) -> int:
         text = build_pack(a, rels, dest, root)
         blocks, hits = scan(text, values, set(rels), root)
         meta = {"task": a.task, "dest": dest, "files": rels, "mode": a.mode,
-                "entropy": len(hits), "dry_run": a.dry_run}
+                "entropy": len(hits)}
         if blocks:
             write_log(values, root, {**meta, "result": "中止", "block": blocks})
             raise Abort(f"秘密の形を検出（{', '.join(blocks)}）＝書き込まない")
@@ -443,9 +442,6 @@ def main(argv=None) -> int:
         print(f"  dest       : {dest}")
         print(f"  files      : {len(rels)}")
         print("  secret     : block 0 / 高エントロピーの塊 0")
-        if a.dry_run:
-            print("codex_pack: dry-run（書かない）")
-            return 0
         base = a.out_dir or values.get("pack_dir") or os.path.join(
             os.environ.get("TMPDIR", "/tmp"), "codex")
         out = Path(base).expanduser() / a.task
