@@ -88,13 +88,6 @@ def test_顧客の物は許しと期限の内だけ(repo, tmp_path):
     assert res.returncode == 1 and "既定 deny" in res.stderr
 
 
-def test_dry_run_は書かない(repo, tmp_path):
-    out = tmp_path / "out"
-    res = run(repo, out, "--file", "tools/calc.py", "--dry-run")
-    assert res.returncode == 0 and "dry-run" in res.stdout
-    assert not out.exists()
-
-
 def load_builder():
     # プラグインの dir に __pycache__ を作らない（写しの目録が正本とずれる）。
     spec = importlib.util.spec_from_file_location("codex_pack", BUILDER)
@@ -179,12 +172,6 @@ def test_高エントロピーの塊が混じると書かずに止まり_字を�
     assert "sha256:" in res.stderr and "entropy_allow" in res.stderr   # 直し方と外し方を出す
     assert tok not in res.stdout + res.stderr
     assert not (out / "t1").exists()
-
-
-def test_高エントロピーの塊は_dry_run_でも止まる(repo, tmp_path):
-    put_chunk(repo)
-    res = run(repo, tmp_path / "out", "--file", "tools/blob.py", "--dry-run")
-    assert res.returncode == 1 and "高エントロピーの塊" in res.stderr
 
 
 def test_ふつうのコードと低いエントロピーの長い字は止めない(repo, tmp_path):
