@@ -18,4 +18,5 @@ def test_setup_の知らせはAIが直してから直せない時だけオーナ
     for text in (doc, src):
         assert "最初にオーナーへ知らせる" not in text
     assert re.search(r'af_w=.*AI が setup script を直し、直せない時だけオーナーへ知らせる', doc)
-    assert src.count("+ FIX)") == 2 and "直せない時" in src
+    assert "直せない時" in src and 'keep.append(f"{MARK} {text}{FIX}' in src  # 直し方は知らせの書き口 1 か所で付く
+    assert "+ FIX" not in src  # 呼ぶ側で付け足す写しは無い（足し忘れた知らせが出ない）

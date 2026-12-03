@@ -61,6 +61,7 @@ def foundation(tmp_path, names):
     (up / "scripts").mkdir(parents=True)
     (up / ".claude-plugin").mkdir()
     shutil.copy2(ENTRY, up / "scripts" / "setup_plugins.py")
+    shutil.copy2(ENTRY.parent / "setup_lines.py", up / "scripts" / "setup_lines.py")  # 名簿の別の repo の行を入れる口
     (up / "plugins" / "core" / "scripts").mkdir(parents=True)
     shutil.copy2(KAKU, up / "plugins" / "core" / "scripts" / "kaku.py")  # 入口が読む比べ方の正本（本物の clone は repo 全体）
     write_manifest(up, names)

@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """土台の plugin を全部入れる入口（使う側の環境の setup script が、土台の目録を足した後にこの 1 本を呼ぶ）。
 
+意図: 使う側の窓が、plugin の名を写さず 1 本の入口で、土台の plugin（と使う側の名簿に書いた別の repo の目録の行）を名簿の版で入れて立つ。
+課題: 名を写した setup script・使う側ごとの入れる口の写しは、土台や名簿が変わっても古いまま入れ、入れ損ねが黙って残った。
+原因: 入れる物の正本（配りの器・名簿）を入口が直に読まず、使う側の写しが正本の代わりをしていた。
+
 使う側は plugin の名を写して持たない。入れる物は、この file と同じ checkout の配りの器
 （`.claude-plugin/marketplace.json`）を直に読む。土台が plugin を足せば、次に立つ窓から黙って入る。
 
@@ -18,13 +22,18 @@
   4. この入口で入れた印を `~/.claude/af-foundation/setup.json` に書く（plugin core の起動の hook が、印の無い窓＝
      古い形の setup script で立った窓を名指しする）。印には、入れた時の出所の main の先端（main_at_setup）も書く
      （起動の hook が、入った commit をこれと比べて「setup が古い物を入れた」と「setup の後に main が進んだ」を分ける）。
+  5. 名簿（`--roster <名簿の file>` か env AF_SETUP_ROSTER）が渡された時だけ、名簿の plugin_sources にある別の repo の目録の行も
+     入れる（手順と名簿の形は scripts/setup_lines.py）。揃わなければ 3 の知らせに足し、印に lines を書く。渡さなければ今までと同じ。
 
 使い方（setup script の形は docs/核の届け方.md）: python3 <目録の checkout>/scripts/setup_plugins.py
   CLAUDE_BIN で claude の場所を差し替えられる（既定 claude）。
-exit: 0=全部が名簿の版で入った / 1=入っていない・版が揃わない・目録を取り直せない（知らせは書いた）/ 2=配りの器が読めない（知らせは書いた）
+  別の repo の行も入れる: python3 <目録の checkout>/scripts/setup_plugins.py --roster <名簿の file>
+  （setup script の塊を変えずに使うなら、塊の前で export AF_SETUP_ROSTER=<名簿の file の絶対 path>）。
+exit: 0=全部が名簿の版で入った / 1=入っていない・版が揃わない・目録を取り直せない（知らせは書いた）/ 2=配りの器・入口の引数が読めない（知らせは書いた）
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -38,6 +47,7 @@ MANIFEST = ROOT / ".claude-plugin" / "marketplace.json"
 MARK = "<!-- af-plugin-missing -->"
 REEXEC = "AF_SETUP_REEXEC"  # 取り直した新しい入口へ移った印（2 度は移らない）
 FROM_CLONE = "AF_SETUP_FROM_CLONE"  # 目録の clone の入口へ移った印（2 度は移らない）
+ROSTER = "AF_SETUP_ROSTER"  # 使う側の名簿の file（--roster も env に移す＝入口を移っても引数が消えない）
 sys.path.insert(0, str(ROOT / "plugins" / "core" / "scripts"))
 import kaku  # noqa: E402  目録の枝・出所の先端の聞き方の正本（起動の hook と同じ物を読む・写さない）
 STATE = "setup.json"  # plugin core の kaku.py が読む印の file 名（~/.claude/af-foundation/ の下）
@@ -281,7 +291,7 @@ def main_tip(market: str | None = None) -> str | None:
 
 
 def notice(text: str | None) -> None:
-    """~/.claude/CLAUDE.md の知らせの行を替える（text が None なら消すだけ）。"""
+    """~/.claude/CLAUDE.md の知らせの行を替える（text が None なら消すだけ）。直し方 FIX はどの知らせにもここで付ける。"""
     path = home() / "CLAUDE.md"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -290,7 +300,7 @@ def notice(text: str | None) -> None:
         if text:
             if keep and not keep[-1].endswith("\n"):
                 keep[-1] += "\n"
-            keep.append(f"{MARK} {text}\n")
+            keep.append(f"{MARK} {text}{FIX}\n")
         path.write_text("".join(keep), encoding="utf-8")
     except OSError as e:
         print(f"✗ {path} に知らせを書けない: {e}", file=sys.stderr)
@@ -370,7 +380,31 @@ def refresh(market: str) -> bool:
     return True
 
 
+class _Args(argparse.ArgumentParser):
+    def error(self, message):  # 引数の読み損ねを exit 2 の黙った終わりにせず、呼び手が知らせに書く訳にする
+        raise ValueError(message)
+
+
+def take_roster(argv: list[str]) -> None:
+    """入口の引数を 1 か所で読む（argparse・--roster <file> と --roster=<file> の両方）。--roster は絶対 path にして env へ移す
+    （execve で入口を移っても残る）。知らない引数・値の無い --roster は ValueError（黙って名簿無しと同じ動きにしない）。"""
+    ap = _Args(prog="setup_plugins.py", add_help=False, allow_abbrev=False)
+    ap.add_argument("--roster")
+    got = ap.parse_args(argv)
+    if got.roster is not None:
+        if not got.roster:
+            raise ValueError("--roster の後に名簿の file の path が無い")
+        os.environ[ROSTER] = str(Path(got.roster).expanduser().resolve())
+
+
 def main() -> int:
+    try:
+        take_roster(sys.argv[1:])
+    except ValueError as e:
+        why = f"土台の入口の引数が読めない（{e}。使える引数は --roster <名簿の file> だけ）"
+        notice(f"土台の plugin を入れていない: {why}。")
+        print(f"✗ {why}")
+        return 2
     try:
         market, _ = catalog()
         clone = Path(str(catalog_entry(market).get("installLocation") or ""))
@@ -393,7 +427,7 @@ def main() -> int:
             at_setup, tip_why = None, str(e)
         market, names = catalog()  # 取り直した名簿を読み直す
     except ValueError as e:
-        notice(f"土台の plugin を入れられなかった: {e}。核と守りの hook がこの窓で効いていない。" + FIX)
+        notice(f"土台の plugin を入れられなかった: {e}。核と守りの hook がこの窓で効いていない。")
         print(f"✗ {e} {ROOT_CAUSE}")
         return 2
     for n in names:
@@ -433,13 +467,21 @@ def main() -> int:
         bad.append(f"土台の plugin が名簿の版 {(tip or '（分からない）')[:12]} に揃っていない: {' '.join(stale)}")
     if unknown:
         bad.append(f"入った版が分からない（入った台帳に installPath が読まれる dir と同じ行が無い）: {' '.join(unknown)}")
+    lines = None
+    if os.environ.get(ROSTER):
+        import setup_lines  # noqa: PLC0415  名簿を渡された時だけ要る
+        why, lines = setup_lines.run(claude, home(), os.environ[ROSTER])
+        bad += why
     if bad:
-        notice("。".join(bad) + "。その plugin の決まりと守りの hook がこの窓で古いか効いていない。" + FIX)
+        notice("。".join(bad) + "。その plugin の決まりと守りの hook がこの窓で古いか効いていない。")
     else:
         notice(None)
     save_state({"entry": "scripts/setup_plugins.py", "market": market, "plugins": names, "missing": lack,
-                "stale": stale, "removed": removed, "left": left, "refreshed": fresh, "catalog_sha": tip, "main_at_setup": at_setup, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
+                "stale": stale, "removed": removed, "left": left, "refreshed": fresh, "catalog_sha": tip, "main_at_setup": at_setup, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                **({"lines": lines} if lines is not None else {})})
     print(("✗ " + "。".join(bad) + "。 " + ROOT_CAUSE) if bad else f"✅ 土台の plugin {len(names)} 本が名簿の版 {tip[:12]} で入った")
+    if lines is not None and not bad:
+        print(f"✅ 名簿の別の repo の plugin {len(lines['plugins'])} 本も入った（この窓に入れない行 {len(lines['skipped'])}）")
     return 1 if bad else 0
 
 
