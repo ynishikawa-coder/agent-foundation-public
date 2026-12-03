@@ -18,8 +18,10 @@
      足し直す）、`marketplace update` で追いつかせ、plugin を `plugin install <名>@<目録> --scope user`・`plugin update` する。
      目録の名は名簿に写さず、足した後の `marketplace list --json` から引く。
   2. 入った台帳（installed_plugins.json の gitCommitSha）が名簿の版の commit（git ls-remote）と違えば、目録を足し直して入れ直す。
+  0. 名簿に無い GitHub の repo の目録のうち、名簿の行の plugin と同じ名の plugin を配る物（出所が移った古い目録）を外す。
+     同じ名の plugin が 2 つの目録から入ると hook が二重に動く。手元の dir の目録（作り手が手で足した試し）は外さない。
   3. 条件（needs・window）に合わない行の plugin が入っていれば外す。
-  4. `plugin list --json` で、入れた物が user scope で enabled かを照らす。
+  4. `plugin list --json` で、入れた物が user scope で enabled か、同じ名の plugin がほかの目録からも入っていないかを照らす。
 AF_SETUP_GIT_BASE で git ls-remote の読み先の頭を差し替えられる（既定 https://github.com）。
 読めない材料は既定で止まる: 枝・needs の file・目録の並び・入った台帳・版の印が読めない時は「無い／条件外」と別の値（None）で
   返し、その行は入れも外しもせず名指す（読めないのを「入れない窓」「無い」と同じに扱って ✅ で終わらない）。
@@ -220,6 +222,49 @@ def ensure_market(claude: Claude, repo: str, ref: str) -> str:
     return cur["name"]
 
 
+def catalog_names(home: Path, market: dict) -> set[str] | None:
+    """目録の写し（marketplace list の installLocation・無ければ known_marketplaces.json の同じ名の行）の marketplace.json が
+    配る plugin の名。読めなければ None。"""
+    loc = market.get("installLocation")
+    if not loc:
+        try:
+            known = json.loads((home / "plugins" / "known_marketplaces.json").read_text(encoding="utf-8"))
+            loc = (known.get(market.get("name")) or {}).get("installLocation")
+        except (OSError, ValueError, AttributeError):
+            return None
+    try:
+        got = json.loads((Path(str(loc)) / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+        return {str(e.get("name")) for e in (got.get("plugins") or []) if isinstance(e, dict)}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def drop_stale(claude: Claude, home: Path, repos: set[str], names: set[str]) -> list[str]:
+    """名簿に無い GitHub の repo の目録のうち、names と同じ名の plugin を配る物を外す。揃わない訳の並びを返す。"""
+    got = _json(claude, "plugin", "marketplace", "list", "--json")
+    if not isinstance(got, list):
+        return ["claude plugin marketplace list --json が読めず、出所が移った古い目録（同じ名の plugin を配る物）を照らせない"]
+    bad = []
+    for m in got:
+        if not (isinstance(m, dict) and m.get("name") and m.get("source") == "github"
+                and str(m.get("repo", "")).lower() not in repos):
+            continue
+        offers = catalog_names(home, m)
+        if offers is None:
+            bad.append(f"目録 {m['name']}（{m.get('repo')}）の配る plugin が読めず、名簿の plugin と同じ名を配る古い目録かを照らせない")
+        elif offers & names and not _ok(claude, "plugin", "marketplace", "remove", str(m["name"])):
+            bad.append(f"出所が移った古い目録 {m['name']}（{m.get('repo')}）を外せない（{' '.join(sorted(offers & names))} が二重に入る）")
+    return bad
+
+
+def doubled(listed: list, ids: list[str]) -> list[str]:
+    """入れた <名>@<目録> と同じ名の plugin が、ほかの目録から user scope で enabled に入っている物（<名>@<ほかの目録>）。"""
+    mine = {i.split("@", 1)[0]: i for i in ids}
+    return sorted(x["id"] for x in listed if isinstance(x, dict) and isinstance(x.get("id"), str)
+                  and x.get("scope") == "user" and x.get("enabled")
+                  and x["id"].split("@", 1)[0] in mine and x["id"] != mine[x["id"].split("@", 1)[0]])
+
+
 def installed(home: Path) -> dict | None:
     """<名>@<目録> → 入った commit（installed_plugins.json の user scope の行）。file が無ければ {}・読めなければ None。"""
     try:
@@ -286,11 +331,13 @@ def drop_row(claude: Claude, row: dict) -> str | None:
 def run(claude: Claude, home: Path, roster_path: str) -> tuple[list[str], dict]:
     """名簿の別の repo の行を入れる。(揃わない訳の並び, 印に書く物) を返す。"""
     try:
-        got = rows(load(roster_path))
+        roster = load(roster_path)
+        got = rows(roster)
     except ValueError as e:
         return [f"名簿の plugin_sources を読めず、別の repo の目録の行を入れていない（{e}）"], {"roster": roster_path, "error": str(e)}
     br = branch(roster_path) if any(r["head"] for r in got) else None
-    bad: list[str] = []
+    repos = {str(s["repo"]).lower() for s in roster["plugin_sources"]}  # entry の行（土台）も名簿の repo
+    bad: list[str] = drop_stale(claude, home, repos, {p for r in got for p in r["plugins"]}) if got else []
     ids: list[str] = []
     skipped: list[str] = []
     for row in got:
@@ -316,4 +363,7 @@ def run(claude: Claude, home: Path, roster_path: str) -> tuple[list[str], dict]:
         lack = [i for i in ids if i not in ok]
         if lack:
             bad.append(f"名簿の別の repo の plugin が入っていない: {' '.join(lack)}")
+        two = doubled(have, ids)
+        if two:
+            bad.append(f"名簿の別の repo の plugin と同じ名の plugin がほかの目録からも入っている（hook が二重に動く）: {' '.join(two)}")
     return bad, {"roster": roster_path, "branch": br, "plugins": ids, "missing": lack, "skipped": skipped}

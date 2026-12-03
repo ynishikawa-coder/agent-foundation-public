@@ -46,6 +46,8 @@ elif a[:3] == ["plugin", "marketplace", "add"]:
 elif a[:3] == ["plugin", "marketplace", "remove"]:
     markets.pop(a[3], None)
     markets.setdefault("_gone", {"source": "x", "was": True})
+    for k in [k for k in table["plugins"] if k.endswith("@" + a[3])]:  # 本物も目録を外すとその plugin が抜ける
+        table["plugins"].pop(k)
     save()
 elif a[:3] == ["plugin", "marketplace", "update"]:
     if a[3] == "agent-foundation":
@@ -250,3 +252,66 @@ def test_入れない行が残っているか読めなければ黙って進ま�
                            FAKE_MARKET_LIST_FAIL="1")
     assert r.returncode == 1 and "plugin が残っていないかを照らせない" in note
     assert state["lines"]["skipped"] == ["owner/some-pack"]
+
+
+def seed(tmp_path, markets: dict, plugins: dict):
+    """入口を回す前の箱に、目録の並びと入った台帳を置く（作り置きの箱に古い出所が残っている形）。"""
+    home = tmp_path / "home" / ".claude" / "plugins"
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "fake_markets.json").write_text(json.dumps(markets), encoding="utf-8")
+    (home / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {
+        k: [{"scope": "user", "installPath": str(home / "cache" / k), "gitCommitSha": "1" * 40}] for k in plugins}}),
+        encoding="utf-8")
+
+
+def catalog(tmp_path, name, offers):
+    """目録の写し（.claude-plugin/marketplace.json に配る plugin の名）を置き、その dir を返す。"""
+    d = tmp_path / "copies" / name
+    (d / ".claude-plugin").mkdir(parents=True)
+    (d / ".claude-plugin" / "marketplace.json").write_text(
+        json.dumps({"name": name, "plugins": [{"name": n, "source": "./" + n} for n in offers]}), encoding="utf-8")
+    return str(d)
+
+
+ONE = {"plugin_sources": [{"repo": "ynishikawa-coder/agent-foundation-public", "entry": "scripts/setup_plugins.py"},
+                          {"repo": "owner/some-pack", "ref": "v1.0.0", "plugins": ["some-agent"]}]}
+
+
+def test_出所が移った古い目録を外し_同じ名の_plugin_が二重に入らない(tmp_path):
+    """注入: 名簿に無い GitHub の repo の目録が名簿の plugin と同じ名を配り、そこから入っている → 外して名簿の目録からだけ入る。"""
+    seed(tmp_path, {"old-pack": {"source": "github", "repo": "owner/old-pack",
+                                 "installLocation": catalog(tmp_path, "old-pack", ["some-agent", "other"])}},
+         ["some-agent@old-pack"])
+    r, log, note, _ = go(tmp_path, ONE, pack(tmp_path), ["--roster", "{roster}"])
+    assert r.returncode == 0, r.stdout + note
+    assert "plugin marketplace remove old-pack" in log
+    table = json.loads((tmp_path / "home" / ".claude" / "plugins" / "installed_plugins.json").read_text())
+    assert [k for k in table["plugins"] if k.startswith("some-agent@")] == ["some-agent@some-pack"]
+    assert "ほかの目録からも入っている" not in note
+
+
+def test_手元の_dir_の目録は外さず_二重に入っていれば名指す(tmp_path):
+    """注入: 作り手が手で足した手元の dir の目録から同じ名が入っている → 外さず、二重を ✅ にせず名指す。"""
+    seed(tmp_path, {"local": {"source": "directory", "path": catalog(tmp_path, "local", ["some-agent"])}},
+         ["some-agent@local"])
+    r, log, note, _ = go(tmp_path, ONE, pack(tmp_path), ["--roster", "{roster}"])
+    assert r.returncode == 1, r.stdout
+    assert "marketplace remove local" not in log
+    assert "ほかの目録からも入っている" in note and "some-agent@local" in note
+
+
+def test_名簿の_plugin_を配らない名簿外の目録は触らない(tmp_path):
+    seed(tmp_path, {"else-pack": {"source": "github", "repo": "owner/else-pack",
+                                  "installLocation": catalog(tmp_path, "else-pack", ["else-agent"])}},
+         ["else-agent@else-pack"])
+    r, log, note, _ = go(tmp_path, ONE, pack(tmp_path), ["--roster", "{roster}"])
+    assert r.returncode == 0, r.stdout + note
+    assert "marketplace remove else-pack" not in log and "else-agent@else-pack" not in log
+
+
+def test_名簿外の目録の配る物が読めなければ黙って残さず名指す(tmp_path):
+    seed(tmp_path, {"lost-pack": {"source": "github", "repo": "owner/lost-pack",
+                                  "installLocation": str(tmp_path / "no-such")}}, [])
+    r, log, note, _ = go(tmp_path, ONE, pack(tmp_path), ["--roster", "{roster}"])
+    assert r.returncode == 1 and "目録 lost-pack（owner/lost-pack）の配る plugin が読めず" in note
+    assert "marketplace remove lost-pack" not in log
