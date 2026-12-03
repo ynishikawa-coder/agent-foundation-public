@@ -1,0 +1,1 @@
+- 足した: core の UserPromptSubmit に `scripts/wait_watch.py` を足した。前の返事を `💤待ち` で締めたのに、その窓で窓を起こす道（子の窓・send_message・send_later・予定の作業・PR の見張り・Monitor・実際に裏で走った道具など）を一度も置いていなければ、次の頼みの時に AI へ知らせる（止めない）。

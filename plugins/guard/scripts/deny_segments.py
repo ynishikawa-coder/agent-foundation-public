@@ -19,6 +19,8 @@ deny の置き場: 利用者の ~/.claude（CLAUDE_CONFIG_DIR）と、窓の rep
   管理者の managed-settings.json。読めない file は飛ばす（Claude Code も読めない settings は使わない）。
 射程の天井: 字句の照合なので、わざと崩した形（変数・printf・| sh・python の中など）は見えない。区切りの字を引用符の中に
   含む文（commit の文に「; git push -f」と書くなど）も分けて当たる（止める側に倒れる）。
+止められた後: 打ち方を変えて deny を避けず、止めた deny の意図とのずれから入り、その形が出た原因を細目 §3「まず構造を疑う」で
+  探して直す（guard.py が止めの理由の後に同じ直しの入口を足す）。
 """
 from __future__ import annotations
 
