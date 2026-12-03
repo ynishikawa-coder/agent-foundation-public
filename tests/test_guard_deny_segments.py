@@ -44,9 +44,13 @@ def deny(env, tmp_path):
     "git status && git push origin topic:main",
     "echo x | rm -rf ~/work",
     "(cd /; rm -rf /etc)",
+    'echo "$(git push -f)"',
+    'git commit -m "docs: `git push --force` を足す"',
+    "cat <<EOF\n$(git push origin +topic)\nEOF",
 ])
 def test_前置きや区切りを挟んだ_deny_と同じ意図の命令は止める(env, deny, cmd):
-    """壊れ: 区切り・env・git -C・sh -c・+refspec・alias・別の行き先の書き方で、deny の行を抜ける。"""
+    """壊れ: 区切り・env・git -C・sh -c・+refspec・alias・別の行き先の書き方、二重引用符や heredoc の中でも走る $( )・` ` で、
+    deny の行を抜ける。"""
     cwd = deny(FULL)
     assert denied(env, bash(cmd, cwd=cwd)), cmd
 
@@ -57,9 +61,15 @@ def test_前置きや区切りを挟んだ_deny_と同じ意図の命令は止�
     "rm -rf build && ls",
     "rm -rf /tmp/af-work",
     "git log --oneline | head",
+    'git commit -m "note; rm -rf ~/x の形"',
+    'gh api repos/o/r/issues/1/comments -f body="見た: (git push -f は止まる)"',
+    "git commit -m 'docs: `git push --force` を deny に足す'",
+    "git commit -F - <<'EOF'\nmain へは git push origin main でなく PR で\nrm -rf ~ も止まる\nEOF\n",
+    "git -c push.default=current push origin topic",
 ])
 def test_deny_と同じ意図でない命令は通す(env, deny, cmd):
-    """壊れ: 普段の push・引用符の中の文・repo の中の相対の削除・/tmp の下の削除まで止める。"""
+    """壊れ: 普段の push・引用符や heredoc の中の文（区切りの字を含む物も）・強制や削除の働きの無い設定・repo の中の相対の削除・
+    /tmp の下の削除まで止める。"""
     cwd = deny(FULL)
     assert not denied(env, bash(cmd, cwd=cwd)), cmd
 

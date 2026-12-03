@@ -12,13 +12,14 @@
      deny の Bash(…) の行を Claude Code と同じ読み方（* は任意の字・末尾の「 *」「:*」は命令だけにも当たる）で当てる。
   2. 言い換えの形は、その類の行が deny に在る時だけ止める（類ごとの代表の命令に deny の行が当たるかで決める）:
      強制の push（--force*・-f・+refspec・--mirror）／削除の push（--delete・-d・:refspec・--prune）／
-     その 2 つを中身を見せずに打てる形（-c・git config の alias.*・remote.*.push・push.*、--config-env・GIT_CONFIG_*、
+     その 2 つを中身を見せずに打てる形（-c・git config の alias.*・remote.*.push・remote.*.mirror、--config-env・GIT_CONFIG_*、
      send-pack、gh api の git/refs の削除・書き換え）は、強制か削除の類が在る時／main への push（行き先が main・
      refs/heads/main・main の上での HEAD と引数なしの push・--all）／根の rm -r（/tmp の外の絶対の場所・~・$HOME）。
 deny の置き場: 利用者の ~/.claude（CLAUDE_CONFIG_DIR）と、窓の repo の根の .claude/settings.json・settings.local.json、
   管理者の managed-settings.json。読めない file は飛ばす（Claude Code も読めない settings は使わない）。
-射程の天井: 字句の照合なので、わざと崩した形（変数・printf・| sh・python の中など）は見えない。区切りの字を引用符の中に
-  含む文（commit の文に「; git push -f」と書くなど）も分けて当たる（止める側に倒れる）。
+射程の天井: 字句の照合なので、わざと崩した形（変数・printf・| sh・python の中など）は見えない。引用符の中・heredoc の
+  中身は文として切らずに通す。ただし ` ` と $( ) はシェルが二重引用符の中でも走らせるので、命令として当てる（命令の
+  名を文に書く時は一重引用符か、区切り文字を引用符で閉じた heredoc で渡す）。
 止められた後: 打ち方を変えて deny を避けず、止めた deny の意図とのずれから入り、その形が出た原因を細目 §3「まず構造を疑う」で
   探して直す（guard.py が止めの理由の後に同じ直しの入口を足す）。
 """
@@ -87,11 +88,126 @@ def families(pats):
     return {f for f, probes in FAMILIES.items() if any(deny_hit(p, pat) for p in probes for pat in pats)}
 
 
+def _subst_end(s, i):
+    """$( の直後 i から、対になる ) の位置。引用符の中の括弧は数えない。"""
+    depth, q, k = 1, None, i
+    while k < len(s):
+        c = s[k]
+        if q == "'":
+            q = None if c == "'" else q
+        elif c == "\\":
+            k += 1
+        elif q == '"':
+            q = None if c == '"' else q
+        elif c in "'\"":
+            q = c
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return k
+        k += 1
+    return len(s)
+
+
+def _tick_end(s, i):
+    """` の直後 i から、対になる ` の位置。"""
+    k = i
+    while k < len(s) and s[k] != "`":
+        k += 2 if s[k] == "\\" else 1
+    return min(k, len(s))
+
+
+def _substs(text):
+    """二重引用符と同じ読み方の文（引用符で閉じていない heredoc の中身）から、$( ) と ` ` の中の命令だけを取り出す。"""
+    out, k = [], 0
+    while k < len(text):
+        if text[k] == "\\":
+            k += 2
+        elif text.startswith("$(", k) and not text.startswith("$((", k):
+            j = _subst_end(text, k + 2)
+            out += split_cmd(text[k + 2:j])
+            k = j + 1
+        elif text[k] == "`":
+            j = _tick_end(text, k + 1)
+            out += split_cmd(text[k + 1:j])
+            k = j + 1
+        else:
+            k += 1
+    return out
+
+
+HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"]?)([^\s'\"<>;&|()]+)\2")
+
+
+def split_cmd(cmd):
+    """シェルと同じ所でだけ命令を分ける。区切り（&&・||・;・|・&・改行・( )・{ }）は引用符の外だけで切り、
+    $( ) と ` ` の中は（二重引用符の中でも走るので）別の命令として取り出す。一重引用符の中と heredoc の中身は文として
+    切らない（区切り文字で閉じていない heredoc は、中の $( ) と ` ` だけ命令として取り出す）。"""
+    out, cur, q, i, n, docs = [], [], None, 0, len(cmd), []
+
+    def flush():
+        out.append("".join(cur))
+        cur.clear()
+    while i < n:
+        c = cmd[i]
+        if q == "'":
+            cur.append(c)
+            q = None if c == "'" else q
+            i += 1
+        elif c == "\\" and i + 1 < n:
+            cur.append(cmd[i:i + 2])
+            i += 2
+        elif cmd.startswith("$(", i) and not cmd.startswith("$((", i):
+            j = _subst_end(cmd, i + 2)
+            out += split_cmd(cmd[i + 2:j])
+            i = j + 1
+        elif c == "`":
+            j = _tick_end(cmd, i + 1)
+            out += split_cmd(cmd[i + 1:j])
+            i = j + 1
+        elif q == '"':
+            cur.append(c)
+            q = None if c == '"' else q
+            i += 1
+        elif c in "'\"":
+            q = c
+            cur.append(c)
+            i += 1
+        elif cmd.startswith("<<", i) and not cmd.startswith("<<<", i) and HEREDOC.match(cmd, i):
+            m = HEREDOC.match(cmd, i)
+            docs.append((m.group(3), bool(m.group(2)), m.group(1) == "-"))
+            cur.append(m.group(0))
+            i = m.end()
+        elif c == "\n" and docs:
+            flush()
+            i += 1
+            for delim, quoted, strip in docs:
+                while i < n:
+                    e = cmd.find("\n", i)
+                    e = n if e < 0 else e
+                    line, i = cmd[i:e], e + 1
+                    if (line.lstrip("\t") if strip else line) == delim:
+                        break
+                    if not quoted:
+                        out += _substs(line)
+            docs = []
+        elif c in ";|&\n(){}":
+            flush()
+            i += 1
+        else:
+            cur.append(c)
+            i += 1
+    flush()
+    return out
+
+
 def segments(cmd, depth=0):
-    """命令を一つ一つに分ける（&&・||・;・|・&・改行・$( )・` `・( )・{ }）。sh -c・bash -c・eval の中も開く。"""
+    """命令を一つ一つに分ける（split_cmd）。sh -c・bash -c・eval の中も開く。"""
     out = []
-    for seg in re.split(r"&&|\|\||[;|&\n`(){}]|\$\(", cmd):
-        seg = " ".join(seg.split())
+    for seg in split_cmd(cmd):
+        seg = raw = " ".join(seg.split())
         if not seg:
             continue
         prev = None
@@ -102,7 +218,7 @@ def segments(cmd, depth=0):
             seg = re.sub(r"^(?:\\|['\"])?(?:\S*/)?git(?:['\"])?(?=\s|$)", "git", seg)
             seg = re.sub(r"^git\s+((-C|-c)\s+\S+|--(git-dir|work-tree|namespace|exec-path)(=\S+|\s+\S+)|"
                          r"--no-pager|--bare|--literal-pathspecs)\s+", "git ", seg)
-        out.append(seg)
+        out += [seg] if seg == raw else [seg, raw]   # 外す前の形も残す（-c の設定・GIT_CONFIG_* の前置きを見失わない）
         try:
             tok = shlex.split(seg)
         except ValueError:
@@ -144,7 +260,7 @@ def until_sep(args):
     return out
 
 
-GIT_PUSH_CONFIG = re.compile(r"^(alias\.|remote\..*\.(push|mirror)\b|push\.)", re.I)
+GIT_PUSH_CONFIG = re.compile(r"^(alias\.|remote\..*\.(push|mirror)\b)", re.I)   # push.* に強制・削除の働きは無い
 GIT_OPT_ARG = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix",
                "--config-env", "--list-cmds", "--attr-source")
 
@@ -283,7 +399,7 @@ def rm_root_hit(seg):
 def judge(cmd, pats, cwd=None):
     """止めるなら理由、通すなら ""。pats は deny の Bash(…) の中身の並び。"""
     on = families(pats)
-    for n, seg in enumerate([cmd] + segments(cmd)):   # 分ける前の命令も見る（分ける時の整えで引用符の中が崩れても git を見失わない）
+    for seg in segments(cmd):   # 引用符・heredoc の中の文は分けた片に命令として出てこない
         hit = git_push_hit(seg)
         if hit and (hit[0] in on or (hit[0] == "either" and on & {"force", "delete"})):
             return "git push の強制・削除（%s）は、この窓の deny と同じ意図の命令です: %s" % (hit[1], seg)
@@ -294,7 +410,7 @@ def judge(cmd, pats, cwd=None):
         if hit:
             return ("rm -r で作業用の一時フォルダ（/tmp の下）の外の絶対の場所・家の場所（%s）を消す命令は、この窓の deny と"
                     "同じ意図の命令です（repo の中は相対の path で）: %s" % (hit, seg))
-        for pat in pats if n else ():   # deny の * は区切りをまたがないよう、分けた片にだけ当てる
+        for pat in pats:   # deny の * は区切りをまたがないよう、分けた片に当てる
             if deny_hit(seg, pat):
                 return "settings の deny（Bash(%s)）に当たる命令です: %s" % (pat, seg)
     return ""
