@@ -88,29 +88,6 @@ def families(pats):
     return {f for f, probes in FAMILIES.items() if any(deny_hit(p, pat) for p in probes for pat in pats)}
 
 
-def _subst_end(s, i):
-    """$( の直後 i から、対になる ) の位置。引用符の中の括弧は数えない。"""
-    depth, q, k = 1, None, i
-    while k < len(s):
-        c = s[k]
-        if q == "'":
-            q = None if c == "'" else q
-        elif c == "\\":
-            k += 1
-        elif q == '"':
-            q = None if c == '"' else q
-        elif c in "'\"":
-            q = c
-        elif c == "(":
-            depth += 1
-        elif c == ")":
-            depth -= 1
-            if depth == 0:
-                return k
-        k += 1
-    return len(s)
-
-
 def _tick_end(s, i):
     """` の直後 i から、対になる ` の位置。"""
     k = i
@@ -126,9 +103,9 @@ def _substs(text):
         if text[k] == "\\":
             k += 2
         elif text.startswith("$(", k) and not text.startswith("$((", k):
-            j = _subst_end(text, k + 2)
-            out += split_cmd(text[k + 2:j])
-            k = j + 1
+            got, k = _scan(text, k + 2, ")")
+            out += got
+            k += 1
         elif text[k] == "`":
             j = _tick_end(text, k + 1)
             out += split_cmd(text[k + 1:j])
@@ -138,14 +115,40 @@ def _substs(text):
     return out
 
 
-HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"]?)([^\s'\"<>;&|()]+)\2")
+def _heredoc_word(s, i):
+    """<< の後ろ i から終わりの語を、シェルと同じく 1 語として読む。返すのは（引用符・\\ を外した語, 語のどこかに
+    引用符か \\ が在ったか, 語の終わり）。語の一部だけの引用符（E"OF"）・\\EOF も、シェルと同じく閉じた heredoc になる。"""
+    while i < len(s) and s[i] in " \t":
+        i += 1
+    word, quoted, q = [], False, None
+    while i < len(s):
+        c = s[i]
+        if q:
+            if c == q:
+                q = None
+            else:
+                word.append(c)
+        elif c == "\\" and i + 1 < len(s):
+            quoted = True
+            word.append(s[i + 1])
+            i += 1
+        elif c in "'\"":
+            quoted, q = True, c
+        elif c.isspace() or c in "<>;&|()":
+            break
+        else:
+            word.append(c)
+        i += 1
+    return "".join(word), quoted, i
 
 
-def split_cmd(cmd):
-    """シェルと同じ所でだけ命令を分ける。区切り（&&・||・;・|・&・改行・( )・{ }）は引用符の外だけで切り、
-    $( ) と ` ` の中は（二重引用符の中でも走るので）別の命令として取り出す。一重引用符の中と heredoc の中身は文として
-    切らない（区切り文字で閉じていない heredoc は、中の $( ) と ` ` だけ命令として取り出す）。"""
-    out, cur, q, i, n, docs = [], [], None, 0, len(cmd), []
+def _scan(cmd, i=0, close=None):
+    """シェルと同じ所でだけ命令を分ける 1 か所の読み。区切り（&&・||・;・|・&・改行・( )・{ }）は引用符の外だけで切り、
+    $( ) と ` ` の中は（二重引用符の中でも走るので）同じ読みで別の命令として取り出す。一重引用符の中と heredoc の中身は
+    文として切らない（終わりの語に引用符の無い heredoc は、中の $( ) と ` ` だけ命令として取り出す）。終わりの語の行が
+    見つからない heredoc は heredoc とみなさず、次の行から命令として読む（読み違えた時に通す側へ倒さない）。
+    close=")" の時は $( の中として、対になる ) で止まり（out, その位置）を返す。"""
+    out, cur, q, n, docs, depth = [], [], None, len(cmd), [], 0
 
     def flush():
         out.append("".join(cur))
@@ -160,9 +163,9 @@ def split_cmd(cmd):
             cur.append(cmd[i:i + 2])
             i += 2
         elif cmd.startswith("$(", i) and not cmd.startswith("$((", i):
-            j = _subst_end(cmd, i + 2)
-            out += split_cmd(cmd[i + 2:j])
-            i = j + 1
+            got, i = _scan(cmd, i + 2, ")")
+            out += got
+            i += 1
         elif c == "`":
             j = _tick_end(cmd, i + 1)
             out += split_cmd(cmd[i + 1:j])
@@ -175,24 +178,42 @@ def split_cmd(cmd):
             q = c
             cur.append(c)
             i += 1
-        elif cmd.startswith("<<", i) and not cmd.startswith("<<<", i) and HEREDOC.match(cmd, i):
-            m = HEREDOC.match(cmd, i)
-            docs.append((m.group(3), bool(m.group(2)), m.group(1) == "-"))
-            cur.append(m.group(0))
-            i = m.end()
+        elif cmd.startswith("<<", i) and not cmd.startswith("<<<", i):
+            strip = cmd.startswith("<<-", i)
+            word, quoted, j = _heredoc_word(cmd, i + 2 + strip)
+            if word:
+                docs.append((word, quoted, strip))
+            cur.append(cmd[i:j])
+            i = j
         elif c == "\n" and docs:
             flush()
             i += 1
             for delim, quoted, strip in docs:
-                while i < n:
-                    e = cmd.find("\n", i)
+                k, body = i, []
+                while k < n:
+                    e = cmd.find("\n", k)
                     e = n if e < 0 else e
-                    line, i = cmd[i:e], e + 1
+                    line, k = cmd[k:e], e + 1
                     if (line.lstrip("\t") if strip else line) == delim:
                         break
-                    if not quoted:
-                        out += _substs(line)
+                    body.append(line)
+                else:
+                    break   # 終わりの語の行が無い＝読み違えの恐れ。次の行から命令として読む
+                i = k
+                if not quoted:
+                    out += _substs("\n".join(body))
             docs = []
+        elif close and c == "(":
+            depth += 1
+            flush()
+            i += 1
+        elif close and c == ")":
+            if depth == 0:
+                flush()
+                return out, i
+            depth -= 1
+            flush()
+            i += 1
         elif c in ";|&\n(){}":
             flush()
             i += 1
@@ -200,7 +221,12 @@ def split_cmd(cmd):
             cur.append(c)
             i += 1
     flush()
-    return out
+    return (out, n) if close else out
+
+
+def split_cmd(cmd):
+    """命令を一つ一つの文字列に分ける（読みは _scan の 1 か所）。"""
+    return _scan(cmd)
 
 
 def segments(cmd, depth=0):
