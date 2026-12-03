@@ -15,7 +15,10 @@
     "checker": {
       "skills": {
         "review-pr": {
-          "keys": {}
+          "keys": {
+            "pr_body_task_url": {"type": "patterns", "match": "part", "default": [], "against": "PR 本文の、PR の型の最初の見出しの節（何をどう変えたか）の中身。1 行でも当たればタスクの URL が在る（空なら照らさない）"},
+            "pr_body_touched_required": {"type": "bool", "default": false}
+          }
         }
       }
     },

@@ -1,0 +1,1 @@
+- 足した: checker に PR 本文を照らす道具 plugins/checker/scripts/pr_body.py。本文に土台の PR の型の今の見出しが全部在るか、本文に「触る path:」の行を書いた時はそれが差分と過不足なく合うかを照らす（lines で差分から行を起こす・check --body-file で手元の差分・check --repo --pr で GitHub の PR・--ci で警告と job の要約に出していつも 0）。repo だけの値は値の表の checker.review-pr に置く: pr_body_task_url（最初の見出しの節に要るタスクの URL の正規表現）・pr_body_touched_required（「触る path:」の行を必ず書かせる時 true）。
