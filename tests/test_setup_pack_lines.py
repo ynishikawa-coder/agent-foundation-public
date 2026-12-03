@@ -13,6 +13,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_setup_plugins as base  # noqa: E402  土台の入口の作り物の目録を同じ物で立てる
 
@@ -110,9 +112,10 @@ def go(tmp_path, roster, packs, args=(), **env):
         e.pop("AF_SETUP_ROSTER", None)
     r = subprocess.run([sys.executable, str(root / "scripts" / "setup_plugins.py"), *args], capture_output=True,
                        text=True, env=e, timeout=120)
-    log = (tmp_path / "log").read_text(encoding="utf-8")
+    log = (tmp_path / "log").read_text(encoding="utf-8") if (tmp_path / "log").exists() else ""
     note = home / ".claude" / "CLAUDE.md"
-    state = json.loads((home / ".claude" / "af-foundation" / "setup.json").read_text(encoding="utf-8"))
+    sf = home / ".claude" / "af-foundation" / "setup.json"
+    state = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else None
     return r, log, (note.read_text(encoding="utf-8") if note.exists() else ""), state
 
 
@@ -205,10 +208,38 @@ def test_名簿の_file_が無ければ名指す(tmp_path):
     assert r.returncode == 1 and "名簿の plugin_sources を読めず" in note
 
 
-def test_roster_の値が無ければ名簿無しで黙って進まず名指す(tmp_path):
-    """注入: `--roster` の後の path を落とす → 名簿無しと同じ ✅ にせず、名簿が読めないと知らせる。"""
-    r, log, note, _ = go(tmp_path, None, pack(tmp_path), ["--roster"])
-    assert r.returncode == 1 and "名簿の plugin_sources を読めず" in note and "--roster の後に" in note
+@pytest.mark.parametrize("args", [["--roster"], ["--roster="], ["--rooster", "x"], ["--ros", "x"], ["x.json"]])
+def test_入口の引数が読めなければ何も入れず名指す(tmp_path, args):
+    """注入: `--roster` の値を落とす・綴りを違える・略す・path だけ渡す → 名簿無しと同じ ✅ にせず、何も入れずに知らせる。"""
+    r, log, note, _ = go(tmp_path, None, pack(tmp_path), args)
+    assert r.returncode == 2 and "土台の入口の引数が読めない" in note and "plugin install" not in log, (args, r.stdout)
+
+
+def test_roster_は等号の形でも読む(tmp_path):
+    """注入: `--roster=<file>` の形を黙って捨てれば名簿の行が入らず赤。"""
+    roster = {"plugin_sources": [{"repo": "owner/some-pack", "ref": "v1.0.0", "plugins": ["some-agent"]}]}
+    r, log, _, state = go(tmp_path, roster, pack(tmp_path), ["--roster={roster}"])
+    assert r.returncode == 0 and "plugin install some-agent@some-pack --scope user" in log, r.stdout
+    assert state["lines"]["plugins"] == ["some-agent@some-pack"]
+
+
+def test_窓の枝が読めなければ役の行を入れも外しもせず名指す(tmp_path):
+    """注入: 名簿が git でない dir に在り AF_WINDOW_BRANCH も無い → 「入れない窓」と同じに扱って外し ✅ にせず、名指す。"""
+    packs = packs_all(tmp_path)
+    r, log, note, state = go(tmp_path, ROSTER, packs, ["--roster", "{roster}"], AF_WINDOW_BRANCH="")
+    assert r.returncode == 1, r.stdout
+    assert "窓の枝が読めず" in note and "owner/a-pack の行をこの窓に入れるか決められない" in note
+    assert "a-agent" not in log and "b-agent" not in log and "uninstall" not in log
+    assert "plugin install some-agent@some-pack --scope user" in log  # 役の無い行は今まで通り入る
+    assert "owner/a-pack" not in state["lines"]["skipped"]
+
+
+def test_needs_の在り処が確かめられなければ入れも外しもせず名指す(tmp_path):
+    """注入: needs の path が問い合わせで失敗する（名が長すぎる）→ 「無い」と同じに扱わず名指す。"""
+    roster = {"plugin_sources": [{"repo": "owner/some-pack", "ref": "v1.0.0", "plugins": ["some-agent"],
+                                  "needs": str(tmp_path / ("x" * 300))}]}
+    r, log, note, _ = go(tmp_path, roster, pack(tmp_path), ["--roster", "{roster}"])
+    assert r.returncode == 1 and "が在るか確かめられず" in note and "some-agent" not in log
 
 
 def test_入れない行が残っているか読めなければ黙って進まず名指す(tmp_path):

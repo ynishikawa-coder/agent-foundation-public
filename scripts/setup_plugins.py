@@ -29,10 +29,11 @@
   CLAUDE_BIN で claude の場所を差し替えられる（既定 claude）。
   別の repo の行も入れる: python3 <目録の checkout>/scripts/setup_plugins.py --roster <名簿の file>
   （setup script の塊を変えずに使うなら、塊の前で export AF_SETUP_ROSTER=<名簿の file の絶対 path>）。
-exit: 0=全部が名簿の版で入った / 1=入っていない・版が揃わない・目録を取り直せない（知らせは書いた）/ 2=配りの器が読めない（知らせは書いた）
+exit: 0=全部が名簿の版で入った / 1=入っていない・版が揃わない・目録を取り直せない（知らせは書いた）/ 2=配りの器・入口の引数が読めない（知らせは書いた）
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -290,7 +291,7 @@ def main_tip(market: str | None = None) -> str | None:
 
 
 def notice(text: str | None) -> None:
-    """~/.claude/CLAUDE.md の知らせの行を替える（text が None なら消すだけ）。"""
+    """~/.claude/CLAUDE.md の知らせの行を替える（text が None なら消すだけ）。直し方 FIX はどの知らせにもここで付ける。"""
     path = home() / "CLAUDE.md"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -299,7 +300,7 @@ def notice(text: str | None) -> None:
         if text:
             if keep and not keep[-1].endswith("\n"):
                 keep[-1] += "\n"
-            keep.append(f"{MARK} {text}\n")
+            keep.append(f"{MARK} {text}{FIX}\n")
         path.write_text("".join(keep), encoding="utf-8")
     except OSError as e:
         print(f"✗ {path} に知らせを書けない: {e}", file=sys.stderr)
@@ -379,17 +380,31 @@ def refresh(market: str) -> bool:
     return True
 
 
+class _Args(argparse.ArgumentParser):
+    def error(self, message):  # 引数の読み損ねを exit 2 の黙った終わりにせず、呼び手が知らせに書く訳にする
+        raise ValueError(message)
+
+
 def take_roster(argv: list[str]) -> None:
-    """--roster <file> を絶対 path にして env へ移す（execve で入口を移っても残る）。値が無ければ読めない path を置き、
-    名簿の口に「読めない」と名指させる（黙って名簿無しと同じ動きにしない）。"""
-    if "--roster" in argv:
-        i = argv.index("--roster")
-        v = argv[i + 1] if i + 1 < len(argv) and not argv[i + 1].startswith("--") else ""
-        os.environ[ROSTER] = str(Path(v).expanduser().resolve()) if v else "/（--roster の後に名簿の file の path が無い）"
+    """入口の引数を 1 か所で読む（argparse・--roster <file> と --roster=<file> の両方）。--roster は絶対 path にして env へ移す
+    （execve で入口を移っても残る）。知らない引数・値の無い --roster は ValueError（黙って名簿無しと同じ動きにしない）。"""
+    ap = _Args(prog="setup_plugins.py", add_help=False, allow_abbrev=False)
+    ap.add_argument("--roster")
+    got = ap.parse_args(argv)
+    if got.roster is not None:
+        if not got.roster:
+            raise ValueError("--roster の後に名簿の file の path が無い")
+        os.environ[ROSTER] = str(Path(got.roster).expanduser().resolve())
 
 
 def main() -> int:
-    take_roster(sys.argv[1:])
+    try:
+        take_roster(sys.argv[1:])
+    except ValueError as e:
+        why = f"土台の入口の引数が読めない（{e}。使える引数は --roster <名簿の file> だけ）"
+        notice(f"土台の plugin を入れていない: {why}。")
+        print(f"✗ {why}")
+        return 2
     try:
         market, _ = catalog()
         clone = Path(str(catalog_entry(market).get("installLocation") or ""))
@@ -412,7 +427,7 @@ def main() -> int:
             at_setup, tip_why = None, str(e)
         market, names = catalog()  # 取り直した名簿を読み直す
     except ValueError as e:
-        notice(f"土台の plugin を入れられなかった: {e}。核と守りの hook がこの窓で効いていない。" + FIX)
+        notice(f"土台の plugin を入れられなかった: {e}。核と守りの hook がこの窓で効いていない。")
         print(f"✗ {e} {ROOT_CAUSE}")
         return 2
     for n in names:
@@ -458,7 +473,7 @@ def main() -> int:
         why, lines = setup_lines.run(claude, home(), os.environ[ROSTER])
         bad += why
     if bad:
-        notice("。".join(bad) + "。その plugin の決まりと守りの hook がこの窓で古いか効いていない。" + FIX)
+        notice("。".join(bad) + "。その plugin の決まりと守りの hook がこの窓で古いか効いていない。")
     else:
         notice(None)
     save_state({"entry": "scripts/setup_plugins.py", "market": market, "plugins": names, "missing": lack,

@@ -21,6 +21,8 @@
   3. 条件（needs・window）に合わない行の plugin が入っていれば外す。
   4. `plugin list --json` で、入れた物が user scope で enabled かを照らす。
 AF_SETUP_GIT_BASE で git ls-remote の読み先の頭を差し替えられる（既定 https://github.com）。
+読めない材料は既定で止まる: 枝・needs の file・目録の並び・入った台帳・版の印が読めない時は「無い／条件外」と別の値（None）で
+  返し、その行は入れも外しもせず名指す（読めないのを「入れない窓」「無い」と同じに扱って ✅ で終わらない）。
 """
 from __future__ import annotations
 
@@ -100,24 +102,29 @@ def rows(roster: dict) -> list[dict]:
     return out
 
 
-def branch(roster_path: str) -> str:
-    """窓の枝の名（AF_WINDOW_BRANCH か、名簿の file の在る repo の今の枝）。読めなければ ''。"""
-    if os.environ.get("AF_WINDOW_BRANCH") is not None:
+def branch(roster_path: str) -> str | None:
+    """窓の枝の名（AF_WINDOW_BRANCH か、名簿の file の在る repo の今の枝）。読めなければ None（git でない dir・
+    detached HEAD・git が落ちる）＝「枝が無い」と同じ '' にしない。"""
+    if os.environ.get("AF_WINDOW_BRANCH"):
         return os.environ["AF_WINDOW_BRANCH"]
     try:
         r = subprocess.run(["git", "-C", str(Path(roster_path).resolve().parent), "branch", "--show-current"],
                            capture_output=True, text=True, timeout=10)
-        return r.stdout.strip() if r.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
-        return ""
+        return None
+    return r.stdout.strip() or None if r.returncode == 0 else None
 
 
-def wanted(row: dict, br: str) -> bool:
-    """その行をこの窓に入れるか（needs の file が在る・window の枝の頭で始まる・どちらも無ければ全部の窓）。"""
+def wanted(row: dict, br: str | None) -> bool | None:
+    """その行をこの窓に入れるか（needs の file が在る・window の枝の頭で始まる・どちらも無ければ全部の窓）。
+    決める材料が読めなければ None（入れも外しもしない＝呼び手が名指す）。"""
     if row["needs"] is not None:
-        return os.path.isfile(row["needs"])
+        try:
+            return Path(row["needs"]).is_file()
+        except OSError:  # 権限などで在るか確かめられない
+            return None
     if row["head"] is not None:
-        return br.startswith(row["head"])
+        return None if br is None else br.startswith(row["head"])
     return True
 
 
@@ -144,6 +151,8 @@ def resolve(row: dict) -> tuple[str, str | None]:
     ref = row["ref"]
     if ref == LATEST:
         tags = _tags(row["repo"])
+        if tags is None:
+            raise ValueError(f"{row['repo']} の印の並び（git ls-remote --tags）が読めず latest を決められない")
         vers = [(tuple(int(x) for x in m.groups()), n) for n in tags for m in [TAG_RE.match(n)] if m]
         if not vers:
             raise ValueError(f"{row['repo']} の latest（一番新しい vX.Y.Z の印）が引けない")
@@ -155,13 +164,16 @@ def resolve(row: dict) -> tuple[str, str | None]:
     return ref, None
 
 
-def _tags(repo: str) -> list[str]:
+def _tags(repo: str) -> list[str] | None:
+    """印の名の並び。読めなければ None（印が 0 の [] と分ける）。"""
     url = f"{os.environ.get('AF_SETUP_GIT_BASE') or 'https://github.com'}/{repo}"
     try:
         r = subprocess.run(["git", "ls-remote", "--tags", url], capture_output=True, text=True, timeout=30,
                            env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
     except (OSError, subprocess.SubprocessError):
-        return []
+        return None
+    if r.returncode != 0:
+        return None
     return [ln.split("\trefs/tags/", 1)[1].removesuffix("^{}") for ln in r.stdout.splitlines() if "\trefs/tags/" in ln]
 
 
@@ -208,12 +220,16 @@ def ensure_market(claude: Claude, repo: str, ref: str) -> str:
     return cur["name"]
 
 
-def installed(home: Path) -> dict:
-    """<名>@<目録> → 入った commit（installed_plugins.json の user scope の行）。読めなければ {}。"""
+def installed(home: Path) -> dict | None:
+    """<名>@<目録> → 入った commit（installed_plugins.json の user scope の行）。file が無ければ {}・読めなければ None。"""
     try:
         raw = json.loads((home / "plugins" / "installed_plugins.json").read_text(encoding="utf-8")).get("plugins") or {}
-    except (OSError, ValueError, AttributeError):
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(raw, dict):
+        return None
     return {k: str(r.get("gitCommitSha") or "") for k, recs in raw.items() if isinstance(recs, list)
             for r in recs if isinstance(r, dict) and r.get("scope", "user") == "user"}
 
@@ -231,14 +247,21 @@ def install_row(claude: Claude, home: Path, row: dict) -> tuple[list[str], str |
         claude("plugin", "update", pid)
     if want is None:
         return ids, f"{row['repo']}#{ref} の commit が引けず、入った版を照らせない"
-    off = [pid for pid in ids if installed(home).get(pid) != want]
+    unread = f"入った台帳（installed_plugins.json）が読めず、{row['repo']} の plugin が名簿の版 {ref} かを照らせない"
+    have = installed(home)
+    if have is None:
+        return ids, unread
+    off = [pid for pid in ids if have.get(pid) != want]
     if off:  # 作り置きの箱の古い目録の写しから入った: 目録を足し直して入れ直す
         claude("plugin", "marketplace", "remove", market)
         claude("plugin", "marketplace", "add", f"{row['repo']}#{ref}", "--scope", "user")
         for pid in off:
             claude("plugin", "uninstall", pid, "--scope", "user")
             claude("plugin", "install", pid, "--scope", "user")
-        off = [pid for pid in ids if installed(home).get(pid) != want]
+        have = installed(home)
+        if have is None:
+            return ids, unread
+        off = [pid for pid in ids if have.get(pid) != want]
         if off:
             return ids, f"{row['repo']} の plugin が名簿の版 {ref}（{want[:12]}）に揃っていない: {' '.join(off)}"
     return ids, None
@@ -266,12 +289,17 @@ def run(claude: Claude, home: Path, roster_path: str) -> tuple[list[str], dict]:
         got = rows(load(roster_path))
     except ValueError as e:
         return [f"名簿の plugin_sources を読めず、別の repo の目録の行を入れていない（{e}）"], {"roster": roster_path, "error": str(e)}
-    br = branch(roster_path)
+    br = branch(roster_path) if any(r["head"] for r in got) else None
     bad: list[str] = []
     ids: list[str] = []
     skipped: list[str] = []
     for row in got:
-        if not wanted(row, br):
+        want = wanted(row, br)
+        if want is None:  # 決める材料が読めない: 入れも外しもせず名指す（入れない窓と同じに扱って ✅ で終えない）
+            what = (f"needs の file {row['needs']} が在るか確かめられず" if row["needs"] is not None else
+                    f"窓の枝が読めず（{Path(roster_path).resolve().parent} が git でない・detached HEAD。AF_WINDOW_BRANCH で渡せる）")
+            why = f"{what}、{row['repo']} の行をこの窓に入れるか決められない（入れも外しもしていない）"
+        elif not want:
             skipped.append(row["repo"])
             why = drop_row(claude, row)
         else:
