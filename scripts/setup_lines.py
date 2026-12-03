@@ -245,12 +245,16 @@ def install_row(claude: Claude, home: Path, row: dict) -> tuple[list[str], str |
 
 
 def drop_row(claude: Claude, row: dict) -> str | None:
-    """条件に合わない窓で、その行の plugin が入っていれば外す。外せなければ訳。"""
+    """条件に合わない窓で、その行の plugin が入っていれば外す。外せない・入っているか読めなければ訳（黙って進まない）。"""
     cur = find_market(claude, row["repo"])
+    if cur is None:
+        return f"claude plugin marketplace list --json が読めず、この窓に入れない行（{row['repo']}）の plugin が残っていないかを照らせない"
     if not cur:
         return None
     have = _json(claude, "plugin", "list", "--json")
-    ids = {x.get("id") for x in have if isinstance(x, dict)} if isinstance(have, list) else set()
+    if not isinstance(have, list):
+        return f"claude plugin list --json が読めず、この窓に入れない行（{row['repo']}）の plugin が残っていないかを照らせない"
+    ids = {x.get("id") for x in have if isinstance(x, dict)}
     left = [f"{p}@{cur['name']}" for p in row["plugins"] if f"{p}@{cur['name']}" in ids
             and not _ok(claude, "plugin", "uninstall", f"{p}@{cur['name']}", "--scope", "user")]
     return f"この窓に入れない行（{row['repo']}）の plugin を外せない: {' '.join(left)}" if left else None

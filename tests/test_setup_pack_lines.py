@@ -31,7 +31,9 @@ rev = lambda d, r: subprocess.run(["git", "-C", d, "rev-parse", r + "^{commit}"]
 a = sys.argv[1:]
 def save():
     tp.write_text(json.dumps(table)); mp.write_text(json.dumps(markets))
-if a[:3] == ["plugin", "marketplace", "list"]:
+if a[:3] == ["plugin", "marketplace", "list"] and os.environ.get("FAKE_MARKET_LIST_FAIL"):
+    sys.exit(1)
+elif a[:3] == ["plugin", "marketplace", "list"]:
     print(json.dumps([{"name": "agent-foundation", "source": "github", "repo": "o/r"}]
                      + [dict(m, name=n) for n, m in markets.items()]))
 elif a[:3] == ["plugin", "marketplace", "add"]:
@@ -201,3 +203,19 @@ def test_名簿の形が違えば何も入れず名指す(tmp_path):
 def test_名簿の_file_が無ければ名指す(tmp_path):
     r, _, note, _ = go(tmp_path, None, pack(tmp_path), ["--roster", str(tmp_path / "無い.json")])
     assert r.returncode == 1 and "名簿の plugin_sources を読めず" in note
+
+
+def test_roster_の値が無ければ名簿無しで黙って進まず名指す(tmp_path):
+    """注入: `--roster` の後の path を落とす → 名簿無しと同じ ✅ にせず、名簿が読めないと知らせる。"""
+    r, log, note, _ = go(tmp_path, None, pack(tmp_path), ["--roster"])
+    assert r.returncode == 1 and "名簿の plugin_sources を読めず" in note and "--roster の後に" in note
+
+
+def test_入れない行が残っているか読めなければ黙って進まず名指す(tmp_path):
+    """注入: 目録の並びが読めない窓で、入れる行が 1 つも無い（全部の行が条件外） → ✅ にせず照らせないと知らせる。"""
+    roster = {"windows": {"役B": "claude/yaku-b"},
+              "plugin_sources": [{"repo": "owner/some-pack", "ref": "v1.0.0", "plugins": ["some-agent"], "window": "役B"}]}
+    r, _, note, state = go(tmp_path, roster, pack(tmp_path), ["--roster", "{roster}"], AF_WINDOW_BRANCH="claude/yaku-a-1",
+                           FAKE_MARKET_LIST_FAIL="1")
+    assert r.returncode == 1 and "plugin が残っていないかを照らせない" in note
+    assert state["lines"]["skipped"] == ["owner/some-pack"]

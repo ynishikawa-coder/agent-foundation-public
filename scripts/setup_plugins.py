@@ -380,11 +380,12 @@ def refresh(market: str) -> bool:
 
 
 def take_roster(argv: list[str]) -> None:
-    """--roster <file> を絶対 path にして env へ移す（execve で入口を移っても残る）。"""
+    """--roster <file> を絶対 path にして env へ移す（execve で入口を移っても残る）。値が無ければ読めない path を置き、
+    名簿の口に「読めない」と名指させる（黙って名簿無しと同じ動きにしない）。"""
     if "--roster" in argv:
         i = argv.index("--roster")
-        if i + 1 < len(argv):
-            os.environ[ROSTER] = str(Path(argv[i + 1]).expanduser().resolve())
+        v = argv[i + 1] if i + 1 < len(argv) and not argv[i + 1].startswith("--") else ""
+        os.environ[ROSTER] = str(Path(v).expanduser().resolve()) if v else "/（--roster の後に名簿の file の path が無い）"
 
 
 def main() -> int:
