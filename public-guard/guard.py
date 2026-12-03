@@ -12,21 +12,28 @@
 CI では exit 0 でない物は皆赤。
 照合の前の正規化は normalize() 1 つ（NFKC・書式の字〔幅の無い空白など〕を除く）。語の照合はその上で大文字と小文字を
 区別しない（fold()）。形・置かない語・顧客の語（平文と束）は皆これを通す（全角・互換の字ですり抜けない）。
+語の照合は書き方のゆれも当てる（variants()）: HTML の文字参照（&#…;）・URL の %XX・\\uXXXX を戻した形、CamelCase を
+語に分けた形、ハイフン・空白を詰めた形（詰めた形は英字の語の境だけ）。顧客の語はカナの語をローマ字（ヘボン式・訓令式）に
+した形も当てる。そのままの字の照合は前と同じに残す（前より狭めない）。
 
 照らす物:
-  - 秘密の形（鍵・トークン）と個人の情報の形（個人を指すメール・電話・郵便番号・Notion と Google の文書の URL）
+  - 秘密の形（鍵・トークン）と個人の情報の形（個人を指すメール・電話・郵便番号・Notion と Google の文書の URL・
+    マイナンバー〔検査の数字が合う物だけ〕・口座番号〔口座・普通・当座の語の近く〕・基礎年金番号〔4 桁-6 桁〕）
   - commit の名義のメールは noreply だけ通す（GitHub の `@users.noreply.github.com`・`noreply@anthropic.com`）
   - 置かない語（repo ごとの表。`--deny-words-file`。土台は業務の語の表を渡す）
   - 顧客の語（repo に書かない。環境から渡す。どちらか・両方でよい）
       AF_DENY_BUNDLE … 語を HMAC にした束 `pct1.<鍵>.<束>`（Javis の顧客の語の束と同じ形・同じ値を貼る）
       AF_DENY_WORDS（1 行 1 語）／AF_DENY_WORDS_FILE（その形のファイルの path）
+      --words-from-cmd "<命令>" … 命令の標準出力（1 行 1 語・# の行は除く）を顧客の語に足す。語は memory の中だけに置き、
+        file・出力・環境に書かない。命令が 0 以外で終わる・時間切れ・語が 0 なら照らさずに止める（exit 2）
     CI（GITHUB_ACTIONS=true）でどれも無い時は黙って通さず止める。手元でどれも無い時だけ飛ばす（exit 3）。
 語そのものは出力に出さない（どこに当たったかだけを出す）。
 --pattern-skip に名指したファイル: 1 段目は個人の情報の形を file ごと外す（前の形）。秘密の形は file 全体で照らす。
 置かない語と顧客の語は外さない。印の行だけに絞るのは 2 段目。
 
 使い方: python3 guard.py [--repo DIR] [--range REV|ALL] [--deny-words-file F] [--pattern-skip PATH ...] [--files-only]
-        python3 guard.py --text <場所の名>=<file> [--text …] [--deny-words-file F]
+                        [--words-from-cmd "<命令>"]
+        python3 guard.py --text <場所の名>=<file> [--text …] [--deny-words-file F] [--words-from-cmd "<命令>"]
   --text は、GitHub へ出す前の文（PR の題・本文・コメント）だけを同じ表で照らす（中身・歴史は見ない）。
   守りの hook（plugin guard の pr_text）が出す前に呼ぶ。顧客の語が無い・表に語が 0 の時はその照合を飛ばし、照らしていない事を
   出力に名指す（✅ と言わない。exit は CI でも 0＝hook が 0 以外を止めるため。3 にするには hook の受けを先に直す）。
@@ -38,7 +45,7 @@ CI では exit 0 でない物は皆赤。
   だけ＝見落としは出ない）。手元の origin/main も無ければ照らさずに止める（exit 2）。
   ALL は全ての commit（公開の前に歴史ごと照らす時）。
 exit: 0=当たり 0 で照らす物を全部照らした / 1=当たりあり・CI に顧客の語が無い /
-      2=使い方・束の形が違う・置かない語の表が無い・比べる元の main が取れない・CI の event が読めない /
+      2=使い方・束の形が違う・置かない語の表が無い・--words-from-cmd の語を受け取れない・比べる元の main が取れない・CI の event が読めない /
       3=照らしていない（当たりは 0 だが照らしていない物が在り、それを名指す。--text の口は 0 のまま・緑とは言わない）
 """
 from __future__ import annotations
@@ -47,12 +54,15 @@ import argparse
 import base64
 import hashlib
 import hmac
+import html
 import json
 import os
 import re
 import subprocess
 import sys
+import functools
 import unicodedata
+import urllib.parse
 from pathlib import Path
 
 SECRET_PATTERNS = {
@@ -101,14 +111,158 @@ def file_words(path: str | Path | None) -> list[str]:
 
 # ---- 照合の前の正規化（全部の照合がここを通る。1 つだけ） --------------------------------
 
+class _DropFormat(dict):
+    """str.translate の表: 書式の字（Cf）を消し、ほかはそのまま。字ごとの判定は初めて出た時だけ（速さのため）。"""
+
+    def __missing__(self, code: int):
+        self[code] = None if unicodedata.category(chr(code)) == "Cf" else code
+        return self[code]
+
+
+_DROP_FORMAT = _DropFormat()
+
+
 def normalize(text: str) -> str:
     """NFKC にし、書式の字（幅の無い空白・向きの印など Cf）を除く。形・語・束の照合は皆この後の字で照らす。"""
-    return "".join(ch for ch in unicodedata.normalize("NFKC", text or "") if unicodedata.category(ch) != "Cf")
+    return unicodedata.normalize("NFKC", text or "").translate(_DROP_FORMAT)
 
 
 def fold(text: str) -> str:
     """語の照合の字: normalize の上で大文字と小文字を区別しない（束の語の作り方〔lower〕と同じ）。"""
     return normalize(text).lower()
+
+
+# ---- 書き方のゆれ（名前を別の書き方にしてもすり抜けない。語の照合は皆ここを通す） -------------------
+
+_LONG = str.maketrans("āīūēōâîûêôĀĪŪĒŌÂÎÛÊÔ", "aiueoaiueoAIUEOAIUEO")
+_UESC = re.compile(r"\\u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})"
+                   r"|\\u\{([0-9a-fA-F]{1,6})\}")
+_CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
+_HYPHEN = re.compile(r"(?<=\S)[-‐‑‒–—―](?=\S)")
+_SPACE = re.compile(r"[^\S\n]+")
+
+
+def _unescape_u(m: re.Match) -> str:
+    if m.group(3) or m.group(4):
+        n = int(m.group(3) or m.group(4), 16)
+        return chr(n) if n <= 0x10FFFF else m.group(0)
+    return chr(0x10000 + ((int(m.group(1), 16) - 0xD800) << 10) + (int(m.group(2), 16) - 0xDC00))
+
+
+_ESCAPED = re.compile(r"&#[xX]?[0-9a-fA-F]+;?|&[A-Za-z][A-Za-z0-9]*;?|%[0-9A-Fa-f]{2}|\\u[0-9a-fA-F{]")
+
+
+@functools.lru_cache(maxsize=16)
+def _unescaped(text: str) -> tuple[str, ...]:
+    if not _ESCAPED.search(text):
+        return ()
+    one = (html.unescape, urllib.parse.unquote, lambda x: _UESC.sub(_unescape_u, x))
+    out, cur, every = [], [text], text
+    for _ in range(2):
+        cur = list(dict.fromkeys(y for x in cur for y in (f(x) for f in one) if y != x))
+        out += cur
+        for f in one:            # 3 つの書き方を混ぜた形（%XX の中に &#…; など）
+            every = f(every)
+        out.append(every)
+    return tuple(dict.fromkeys(out))
+
+
+def decoded(text: str) -> tuple[str, ...]:
+    """後で元の字へ戻る書き方を戻した形: HTML の文字参照（&#…;・&amp; など）・URL の %XX・\\uXXXX と、2 回重ねた形。
+    戻す印（& % \\）が無ければ空。戻した形も normalize を通す（覚えておくのは戻す所だけ・正規化は毎回この 1 つ）。"""
+    return tuple(dict.fromkeys(n for n in map(normalize, _unescaped(text)) if n != text))
+
+
+def variants(text: str) -> frozenset[str]:
+    """語の照合に使う形の組（皆 fold 済み）: そのまま・戻した形（decoded）・長音の符号を外した形（kakū → kaku）・
+    CamelCase を語に分けた形（FooBar → foo bar）・語の間のハイフンを外した形（foo-bar → foobar）。
+    そのままの形を必ず含む（前の照合より狭めない）。"""
+    base = normalize(text)
+    return _variants_of(base, decoded(base))
+
+
+@functools.lru_cache(maxsize=16)
+def _variants_of(base: str, more: tuple[str, ...]) -> frozenset[str]:
+    out = set()
+    for x in (base,) + more:
+        for y in {x, x.translate(_LONG)}:
+            for w in {y, _CAMEL.sub(" ", y), _HYPHEN.sub("", y), _HYPHEN.sub("", _CAMEL.sub(" ", y))}:
+                out.add(w.lower())
+    return frozenset(out)
+
+
+def flat(text: str) -> str:
+    """行の中の空白を詰めた形（foo bar → foobar・語の分け書きですり抜けない）。改行は残す（行をまたいで繋がない）。"""
+    return _SPACE.sub("", text)
+
+
+# カナ → ローマ字（ヘボン式と訓令式。ファイル名・英字の識別子に書いた名前を拾う）
+_MORA = dict(zip(
+    "ア イ ウ エ オ カ キ ク ケ コ サ シ ス セ ソ タ チ ツ テ ト ナ ニ ヌ ネ ノ ハ ヒ フ ヘ ホ マ ミ ム メ モ ヤ ユ ヨ ラ リ ル レ ロ "
+    "ワ ヲ ン ガ ギ グ ゲ ゴ ザ ジ ズ ゼ ゾ ダ ヂ ヅ デ ド バ ビ ブ ベ ボ パ ピ プ ペ ポ ヴ".split(),
+    "a i u e o ka ki ku ke ko sa shi su se so ta chi tsu te to na ni nu ne no ha hi fu he ho ma mi mu me mo ya yu yo "
+    "ra ri ru re ro wa o n ga gi gu ge go za ji zu ze zo da ji zu de do ba bi bu be bo pa pi pu pe po vu".split()))
+_SMALL = {"ャ": "ya", "ュ": "yu", "ョ": "yo"}
+_KUNREI = dict(_MORA, シ="si", チ="ti", ツ="tu", フ="hu", ジ="zi", ヂ="di", ヅ="du", ヲ="wo")
+KANA_WORD = re.compile(r"[ぁ-ゖァ-ヺー]{3,}")
+ROMAJI_MIN = 4
+
+
+def _roma(k: str, table: dict) -> str | None:
+    out, i = "", 0
+    while i < len(k):
+        c = k[i]
+        if c == "ッ":
+            out += table.get(k[i + 1:i + 2], "")[:1]
+        elif c == "ー":
+            pass
+        elif k[i + 1:i + 2] in _SMALL and c in table:
+            base, small = table[c], _SMALL[k[i + 1]]
+            out += base[:-1] + (small[-1] if base in ("shi", "chi", "ji") else small)
+            i += 1
+        elif c in table:
+            out += table[c]
+        else:
+            return None
+        i += 1
+    return out
+
+
+def romaji(kana: str) -> list[str]:
+    """カナだけの語（3 字以上）→ ローマ字の形（ヘボン式と訓令式・長音を書く形と書かない形・ン の後の b m p の前を m）。
+    カナだけの語でなければ []。短すぎる形（4 字未満）は出さない（ただの英字に当てない）。"""
+    if not KANA_WORD.fullmatch(kana):
+        return []
+    k = "".join(chr(ord(c) + 0x60) if "ぁ" <= c <= "ゖ" else c for c in kana)
+    outs = {o for o in (_roma(k, _MORA), _roma(k, _KUNREI)) if o}
+    outs |= {re.sub(r"(?<=o)u|(?<=u)u", "", o) for o in outs}
+    outs |= {re.sub(r"n(?=[bmp])", "m", o) for o in outs}
+    return sorted(o for o in outs if len(o) >= ROMAJI_MIN)
+
+
+def _edged(word: str) -> re.Pattern:
+    """英字で始まる・終わる語は、前・後ろに英字が続かない所だけ当てる（詰めた形・ローマ字の形で長い英語の中に当てない）。"""
+    head = r"(?<![a-z])" if word[:1].isascii() and word[:1].isalpha() else ""
+    tail = r"(?![a-z])" if word[-1:].isascii() and word[-1:].isalpha() else ""
+    return re.compile(head + re.escape(word) + tail)
+
+
+def word_in(word: str, forms: set[str], flats: set[str], with_romaji: bool = False) -> bool:
+    """語が forms（variants）のどれかに在るか。前の照合（fold した部分の字）に、詰めた形とローマ字の形を足す。"""
+    w = fold(word)
+    if not w:
+        return False
+    if any(w in f for f in forms):
+        return True
+    fw = flat(w)
+    if fw != w and fw and any(_edged(fw).search(f) for f in flats):
+        return True
+    if with_romaji:
+        for r in romaji(normalize(word)):
+            rx = _edged(r)
+            if any(rx.search(f) for f in forms | flats):
+                return True
+    return False
 
 
 def env_deny_words() -> list[str]:
@@ -118,6 +272,33 @@ def env_deny_words() -> list[str]:
     if path:
         text += "\n" + Path(path).read_text(encoding="utf-8")
     return parse_words(text)
+
+
+# --words-from-cmd で命令から受け取った顧客の語（この process の memory の中だけ。file・出力・環境には書かない）
+CMD_WORDS: list[str] = []
+CMD_TIMEOUT = 120
+
+
+def load_cmd_words(cmd: str) -> str | None:
+    """命令を回し、標準出力の 1 行 1 語（# の行は除く）を CMD_WORDS に足す。照らせない時は理由（語・出力は入れない）。"""
+    try:
+        p = subprocess.run(cmd, shell=True, capture_output=True, timeout=CMD_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return f"語を出す命令が {CMD_TIMEOUT} 秒で終わらない"
+    except OSError as e:
+        return f"語を出す命令を回せない（{e.__class__.__name__}）"
+    if p.returncode != 0:
+        return f"語を出す命令が exit {p.returncode} で終わった（出力は出さない）"
+    words = parse_words(p.stdout.decode("utf-8", errors="replace"))
+    if not words:
+        return "語を出す命令の出力に語が 0（空の表で照らしたと取り違えない）"
+    CMD_WORDS.extend(words)
+    return None
+
+
+def customer_words() -> list[str]:
+    """顧客の語の平文の全部（環境と --words-from-cmd）。"""
+    return env_deny_words() + CMD_WORDS
 
 
 # ---- 束（HMAC）の照らし。Javis の顧客の語の束と同じ形 -------------------------------
@@ -194,7 +375,7 @@ def bundle_hit(bundle, line: str) -> bool:
 
 def customer_source_missing() -> bool:
     """顧客の語がどこからも渡っていない。"""
-    return not env_deny_words() and not os.environ.get("AF_DENY_BUNDLE", "").strip()
+    return not customer_words() and not os.environ.get("AF_DENY_BUNDLE", "").strip()
 
 
 def in_ci() -> bool:
@@ -209,10 +390,54 @@ def secret_labels(text: str) -> list[str]:
     return [label for label, pat in SECRET_PATTERNS.items() if re.search(pat, text)]
 
 
+# 番号の形（人・口座を指す番号）。番号の語の近くの数字と、検査用の数字が合う 12 桁だけを当てる（ただの数字に当てない）
+NUMBER_SHAPES = {
+    "マイナンバー": re.compile(r"(?<!\d)(\d{4})([-. ]?)(\d{4})\2(\d{4})(?!\d)"),
+    "口座番号": re.compile(r"(?:口座|普通|当座|預金)[^\n\d]{0,12}(?<!\d)\d{7}(?!\d)"),
+    "基礎年金番号": re.compile(r"(?:基礎年金|年金番号)[^\n\d]{0,12}(?<!\d)\d{4}-?\d{6}(?!\d)"),
+}
+
+
+def _in_long_id(text: str, a: int, b: int) -> bool:
+    """text[a:b] が英字と数字の混ざった長い ID（20 字以上・commit の番号・文書の ID など）の中か。"""
+    while a > 0 and re.match(r"[0-9A-Za-z_\-]", text[a - 1]):
+        a -= 1
+    while b < len(text) and re.match(r"[0-9A-Za-z_\-]", text[b]):
+        b += 1
+    tok = text[a:b]
+    return len(tok) >= 20 and bool(re.search(r"[A-Za-z]", tok))
+
+
+def my_number_ok(digits: str) -> bool:
+    """12 桁の最後の 1 桁（検査用の数字）が合い、全部同じ数字でないか。"""
+    body, check = digits[:11], int(digits[11])
+    s = sum(int(d) * (n + 1 if n <= 6 else n - 5) for n, d in enumerate(reversed(body), 1))
+    r = s % 11
+    return check == (0 if r <= 1 else 11 - r) and len(set(digits)) > 1
+
+
+def number_labels(text: str) -> list[str]:
+    """番号の形に当たった札（text は normalize 済み。戻した形〔decoded〕でも見る）。"""
+    labels = []
+    for v in (text,) + decoded(text):
+        if not re.search(r"\d", v):
+            continue
+        for label, rx in NUMBER_SHAPES.items():
+            if label in labels:
+                continue
+            for m in rx.finditer(v):
+                if label == "マイナンバー" and (not my_number_ok(m.group(1) + m.group(3) + m.group(4))
+                                             or _in_long_id(v, m.start(), m.end())):
+                    continue
+                labels.append(label)
+                break
+    return labels
+
+
 def personal_labels(text: str) -> list[str]:
     """個人の情報の形に当たった札の並び（値は返さない）。"""
     text = normalize(text)
-    labels = [label for label, pat in PERSONAL_PATTERNS.items() if re.search(pat, text)]
+    labels = [label for label, pat in PERSONAL_PATTERNS.items() if re.search(pat, text)] + number_labels(text)
     # 文字列の中の書き方 \n・\t・\r は区切りと読む（"…\n@pytest.mark…" の n を名の頭と読まない。"\nuser@…" は拾う）
     if any(not SAFE_EMAIL.search(m) for m in re.findall(EMAIL, re.sub(r"\\[nrt]", " ", text))):
         labels.append("メールアドレス")
@@ -239,17 +464,26 @@ def skipped_pattern_hits(where: str, text: str) -> list[str]:
 
 
 def word_hits(where: str, text: str, words: list[str]) -> list[str]:
-    low = fold(text)
-    n = sum(1 for w in words if fold(w) in low)
+    if not words:
+        return []
+    forms = variants(text)
+    flats = {flat(f) for f in forms}
+    n = sum(1 for w in words if word_in(w, forms, flats))
     return [f"{where}: 置かない語 {n} 個"] if n else []     # 語は出さない。数は出す（1 つ消して赤が残る往復をさせない）
 
 
 def customer_hits(where: str, text: str, words: list[str], bundle) -> list[str]:
-    low = fold(text)
-    if any(fold(w) in low for w in words):
+    """顧客の語: 平文の語は書き方のゆれ（variants・詰めた形・カナの語のローマ字）でも当てる。束は各形の行の語の組で照らす。"""
+    if not words and not bundle:
+        return []
+    forms = variants(text)
+    flats = {flat(f) for f in forms}
+    if any(word_in(w, forms, flats, with_romaji=True) for w in words):
         return [f"{where}: 顧客の語"]
-    if bundle and any(bundle_hit(bundle, line) for line in text.splitlines() or [text]):
-        return [f"{where}: 顧客の語"]
+    if bundle:
+        lines = {line for f in forms for line in (f.splitlines() or [f])}
+        if any(bundle_hit(bundle, line) for line in lines):
+            return [f"{where}: 顧客の語"]
     return []
 
 
@@ -261,7 +495,7 @@ class Guard:
         self.words = words
         self.skip = skip
         self.words_home = words_home  # 置かない語の表そのもの（語の照らしから外す）
-        self.cust_words = env_deny_words()
+        self.cust_words = customer_words()
         self.bundle = env_bundle()
         self.unchecked: list[str] = []   # 照らしていない物（在れば緑と言わない＝exit 3）
         self.files_n = 0
@@ -613,7 +847,14 @@ def main(argv=None) -> int:
     ap.add_argument("--files-only", action="store_true", help="中身だけ（歴史を持ち越さない新しい repo へ移す前）")
     ap.add_argument("--text", action="append", default=[], metavar="場所の名=FILE",
                     help="GitHub へ出す前の文だけを照らす（中身・歴史は見ない）")
+    ap.add_argument("--words-from-cmd", metavar="命令",
+                    help="顧客の語を 1 行 1 語で標準出力へ出す命令（語は memory の中だけで持つ。失敗・語が 0 は exit 2）")
     a = ap.parse_args(argv)
+    if a.words_from_cmd:
+        why = load_cmd_words(a.words_from_cmd)
+        if why:
+            print(f"✗ 顧客の語を受け取れない: {why}")
+            return 2
     if a.text:
         return main_text(a.text, a.deny_words_file)
     repo = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=a.repo,
