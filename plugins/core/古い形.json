@@ -277,6 +277,16 @@
       "fix": "試しの旗とそれを回す手順を畳み、欠けた値は元の資料で本番へ書いてから旗無しで本番を回し、結果を過去の実の結果と照らす（細目 §3「本番で確かめる」を名で指す）",
       "example": "ap.add_argument(\"--dry-run\", action=\"store_true\")  # python3 tools/run.py --dry-run",
       "reads": "commands"
+    },
+    {
+      "id": "qa-html-questions-per-page",
+      "what": "値の表 docs-kit.qa-html.limits の questions_per_page（1 枚の問いの数の上限＝畳んだ鍵。1 回に送る問いは数にかかわらず 1 枚にまとめる。1 段目の間は check.mjs が受けて使わず warn で名指す。2 段目で受けを畳むと知らない鍵として赤）",
+      "files": [
+        "config/skill-values.json"
+      ],
+      "pattern": "\"questions_per_page\"\\s*:",
+      "fix": "会社の表の docs-kit.qa-html.limits から questions_per_page の行を消す。問いを枚に分ける手順・道具（上限で 2 枚目に回す所）も畳み、1 回に送る問いを 1 枚にまとめる",
+      "example": "\"qa-html\": {\"limits\": {\"questions_per_page\": 12}}"
     }
   ]
 }

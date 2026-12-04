@@ -226,12 +226,62 @@ def test_qa_html_の検査は知らない鍵で赤(tmp_path):
 
 @needs_node
 def test_qa_html_の検査は_limits_why_の知らない鍵でも赤(tmp_path):
-    r = make_repo(tmp_path, {"docs-kit": {"qa-html": {"why": {"onse": "x"}, "limits": {"questions_per_page": "3"}}}})
+    r = make_repo(tmp_path, {"docs-kit": {"qa-html": {"why": {"onse": "x"}, "limits": {"clips": "3"}}}})
     res = subprocess.run(["node", str(CHECK), str(GOOD_PAGE), "--json"], cwd=r, env=clean_env(),
                          capture_output=True, text=True)
     red = json.loads(res.stdout)["red"]
     assert any("docs-kit.qa-html.why.onse は知らない鍵" in x for x in red), red
-    assert any("docs-kit.qa-html.limits.questions_per_page の型が違う" in x for x in red), red
+    assert any("docs-kit.qa-html.limits.clips の型が違う" in x for x in red), red
+
+
+@needs_node
+def test_qa_html_の検査は畳んだ鍵_questions_per_page_を赤にせず使わない(tmp_path):
+    # 壊れる（1 段目・CONTRIBUTING.md §8）: 使う側の会社の表に古い鍵が残っていても赤にしない。上限としても効かない（3 問のページが緑）
+    r = make_repo(tmp_path, {"docs-kit": {"qa-html": {"limits": {"questions_per_page": 1}}}})
+    res = subprocess.run(["node", str(CHECK), str(GOOD_PAGE), "--json"], cwd=r / "sub", env=clean_env(),
+                         capture_output=True, text=True)
+    out = json.loads(res.stdout)
+    assert res.returncode == 0 and out["red"] == [], out["red"]
+    assert len(out["questions"]) > 1
+    assert any("docs-kit.qa-html.limits.questions_per_page は畳んだ鍵" in x for x in out["warn"]), out["warn"]
+
+
+def test_畳んだ鍵_questions_per_page_は古い形として_olds_が名指す(tmp_path):
+    # 使う側の main に残る古い鍵を kaku.py olds が名指し、消せば 0（2 段目の確かめに使う出力）
+    kaku = PLUGINS / "core" / "scripts" / "kaku.py"
+    g = lambda r, *a: subprocess.run(["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a],  # noqa: E731
+                                     capture_output=True, check=True)
+    def olds(table):
+        r = make_repo(tmp_path / str(len(list(tmp_path.iterdir()))), table)
+        for a in (["add", "-A"], ["commit", "-q", "-m", "x"], ["update-ref", "refs/remotes/origin/main", "HEAD"]):
+            g(r, *a)
+        return subprocess.run([sys.executable, str(kaku), "olds", str(r)], capture_output=True, text=True, env=clean_env())
+    old = olds({"docs-kit": {"qa-html": {"limits": {"questions_per_page": 12, "clips": 3}}}})
+    assert old.returncode == 1 and "qa-html-questions-per-page" in old.stdout, old.stdout + old.stderr
+    new = olds({"docs-kit": {"qa-html": {"limits": {"clips": 3}}}})
+    assert new.returncode == 0 and "古い形 0" in new.stdout, new.stdout + new.stderr
+
+
+@needs_node
+def test_qa_html_の検査は13問以上の1枚を赤にしない(tmp_path):
+    # 1 回に送る問いは数にかかわらず 1 枚（前の上限 12 問を超えても赤にしない）。まとまりの並びと 1 行は崩さずに増やす
+    page = json.loads(GOOD_PAGE.read_text(encoding="utf-8"))
+    qs = []
+    for j, base in enumerate(page["questions"]):
+        for i in range(5 if j == 0 else 4):
+            q = json.loads(json.dumps(base))
+            q["key"] = f"{base['key']}_{i}"
+            if i:
+                q.pop("glead", None)
+            qs.append(q)
+    page["questions"] = qs
+    big = tmp_path / "big.json"
+    big.write_text(json.dumps(page, ensure_ascii=False), encoding="utf-8")
+    res = subprocess.run(["node", str(CHECK), str(big), "--json"], cwd=tmp_path, env=clean_env(),
+                         capture_output=True, text=True)
+    out = json.loads(res.stdout)
+    assert len(out["questions"]) == 13
+    assert res.returncode == 0 and out["red"] == [], out["red"]
 
 
 @needs_node

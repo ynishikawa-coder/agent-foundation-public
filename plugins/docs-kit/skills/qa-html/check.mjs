@@ -78,7 +78,6 @@ export const RULES = {
     "option_chars": 30,
     "option_detail_chars": 40,
     "change_chars": 40,
-    "questions_per_page": 12,
     "evidence": 3,
     "where_chars": 60,
     "quote_chars": 80,
@@ -214,6 +213,9 @@ const TEMPLATE = fileURLToPath(new URL("./references/template.html", import.meta
 // 会社の表（config/skill-values.json）の docs-kit.qa-html の欄。探し方と鍵の一覧は土台の 1 本の口（plugin の lib/skill_values.py
 // ＝正本 skill-values/ への symlink）が持つ＝ここに写さない。知らない鍵・畳んだ鍵・型の違う値は { error } で名指しする（黙って捨てない）。
 const VALUES_PY = fileURLToPath(new URL("../../lib/skill_values.py", import.meta.url));
+// 壊れる（1 段目・CONTRIBUTING.md §8）: 畳んだ limits の鍵。会社の表に残っていても赤にせず使わず、warn で名指す（古い形 qa-html-questions-per-page が
+// 起動の時にも名指す）。使う側が移ったのを kaku.py olds で確かめた 2 段目で、この表ごと消して知らない鍵（赤）に戻す
+const OLD_LIMITS = { questions_per_page: "1 回に送る問いは数にかかわらず 1 枚にまとめる（上限は無い）" };
 export function loadValues({ explicit = null, starts = [] } = {}) {
   const argv = [VALUES_PY, "section", "docs-kit", "qa-html"];
   if (explicit) argv.push("--values", explicit);
@@ -225,15 +227,20 @@ export function loadValues({ explicit = null, starts = [] } = {}) {
   const company = got.values ?? {};
   // limits・why の中の鍵は、この検査の表（RULES）が正本＝ここで照らす
   const bad = [];
+  const olds = [];
   for (const k of ["limits", "why"]) {
     for (const [kk, v] of Object.entries(company[k] ?? {})) {
       if (kk.startsWith("_")) continue;
+      if (k === "limits" && kk in OLD_LIMITS) {
+        olds.push(`docs-kit.qa-html.limits.${kk} は畳んだ鍵（使わない・${OLD_LIMITS[kk]}）。会社の表から消す`);
+        continue;
+      }
       if (!(kk in RULES[k])) bad.push(`docs-kit.qa-html.${k}.${kk} は知らない鍵（効かない）。この欄の鍵: ${Object.keys(RULES[k]).join("・")}`);
       else if (typeof v !== typeof RULES[k][kk]) bad.push(`docs-kit.qa-html.${k}.${kk} の型が違う（${typeof RULES[k][kk]} で書く）`);
     }
   }
   if (bad.length) return { path: got.path, company: {}, error: `値の表 ${got.path} に直す所がある:\n${bad.map((b) => `  - ${b}`).join("\n")}` };
-  return { path: got.path, company };
+  return { path: got.path, company, olds };
 }
 
 const mask = (s) => s.replace(/<!--[\s\S]*?(-->|$)/g, (m) => " ".repeat(m.length));
@@ -862,7 +869,7 @@ export function checkPage(page, { valuesPath = null, valuesStarts = [], values =
   const rx = (k) => new RegExp(RULES[k], k === "recommend" ? "iu" : "u");
   const red = [...page.shape];
   if (loaded.error) red.push(loaded.error);
-  const warn = [];
+  const warn = [...(loaded.olds ?? [])];
   const { dest, holes, questions: qs } = page;
 
   if (holes.length) red.push(`型の差し込みが残っている: ${holes.slice(0, 3).join("、")}${holes.length > 3 ? ` ほか ${holes.length - 3} 個` : ""}`);
@@ -907,7 +914,6 @@ export function checkPage(page, { valuesPath = null, valuesStarts = [], values =
   const whoOf = new Map(qs.map((q) => [q.key, q.who]));
 
   if (!qs.length) red.push("問い（data-qkey を持つ箱・データの questions）が 1 つも無い");
-  if (qs.length > limits.questions_per_page) red.push(`問いが ${qs.length} 個（1 枚 ${limits.questions_per_page} 問まで＝要らない問いを外すか 2 枚に分ける）`);
   const keys = qs.map((q) => q.key);
   for (const k of new Set(keys.filter((k, i) => keys.indexOf(k) !== i))) red.push(`問いの鍵「${k}」が重なっている（鍵は 1 問に 1 つ）`);
 
