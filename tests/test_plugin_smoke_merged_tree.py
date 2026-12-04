@@ -45,7 +45,7 @@ def problems(yml: str) -> list[str]:
         bad.append("根（path を書かない）の checkout が無い")
     elif trees[None] not in MERGED_REFS:
         bad.append(f"根の checkout が合流した後の木でない（ref: {trees[None]}）。本物の claude の試験が合わせた木で回らない")
-    if trees.get("pr-head") != "${{ github.event.pull_request.head.sha || github.sha }}":
+    if trees.get("pr-head") != "${{ github.event.pull_request.head.sha }}":
         bad.append(f"pr-head に PR の枝の先端を取っていない（ref: {trees.get('pr-head')}）")
     runs = [(s, _key(s, "run") or "") for s in st]
     smoke = [s for s, r in runs if "plugin_smoke.py" in r]
@@ -69,7 +69,7 @@ def test_本物の_claude_の試験は合わせた木で回る():
 
 def test_注入_根を_PR_の枝の先端で_checkout_すると赤():
     yml = CI.read_text(encoding="utf-8")
-    head = "${{ github.event.pull_request.head.sha || github.sha }}"
+    head = "${{ github.event.pull_request.head.sha }}"
     bad = yml.replace("      - uses: actions/checkout@v4\n        with:\n          persist-credentials: false\n      - uses: actions/checkout@v4\n        with:\n          ref:",
                       f"      - uses: actions/checkout@v4\n        with:\n          ref: {head}\n          persist-credentials: false\n      - uses: actions/checkout@v4\n        with:\n          ref:", 1)
     assert bad != yml
@@ -79,7 +79,7 @@ def test_注入_根を_PR_の枝の先端で_checkout_すると赤():
 def test_注入_前の形_checkout_が_1_つで先端を取ると赤():
     yml = CI.read_text(encoding="utf-8")
     m = re.search(r"(?ms)(      - uses: actions/checkout@v4\n.*?)(      - uses: actions/setup-python)", yml.split("  plugin-smoke:")[1])
-    old = ("      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha || github.sha }}\n"
+    old = ("      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n"
            "          persist-credentials: false\n")
     bad = yml.replace(m.group(1), old, 1).replace("pr-head/scripts/plugin_smoke.py --repo pr-head ", "scripts/plugin_smoke.py ")
     assert len(problems(bad)) >= 2

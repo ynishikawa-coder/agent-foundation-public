@@ -10,7 +10,7 @@ GitHub Actions の workflow を書く・足す時の正本です。非公開の 
 
 ## 既定の形
 
-1. **PR の走りは、同じ PR の古い走りを止める。main への push は止めない。** 同じ PR に続けて push すると古い走りは結果を使わないのに最後まで数えられる。main への push の走りは記録として最後まで残す。
+1. **PR の走りは、同じ PR の古い走りを止める。main への push は止めない。** 同じ PR に続けて push すると古い走りは結果を使わないのに最後まで数えられる。main への push で回す物（下の 2）は記録として最後まで残す。
 
    ```yaml
    concurrency:
@@ -18,7 +18,7 @@ GitHub Actions の workflow を書く・足す時の正本です。非公開の 
      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
    ```
 
-2. **全部の枝の push で走らせない。** `on: push` を絞らずに置くと、PR の走りと同じ中身が枝の push ごとにもう 1 度走る。push は `branches: [main]` に絞り、作業の枝は `pull_request` で照らす。
+2. **PR で照らした試験を、別の所でもう 1 度回さない。** 試験・検査は `pull_request` で 1 回回し、その記録を読む（合流の前の関所が読むのは PR の記録）。`on: push` を絞らずに置くと同じ中身が枝の push ごとにもう 1 度走る。main への push でも試験を回し直さない（合流の後の main・公開の写しで全部の試験を回し直す・全部の検査を待つ・PR の結果を使い回す仕組みを足す、のどれも置かない）。main への push で回すのは PR では回せない物（配る・書き戻す・秘密の要る守りの検査）だけで、`branches: [main]` と `paths` で変わった物に絞る。回す試験の幅は差分で決め、分からない時に「全部回す」へ倒さない。
 3. **新しい検査は、別の workflow でなく今の workflow の step に足す。** workflow・job が増えるごとに runner の立ち上げと分の切り上げが増える。
 4. **待つだけの step には上限を付ける。** `timeout-minutes` を、記録に残る走りの時間（Actions の走りの一覧の所要時間）に余裕を足した値にする。上限が無いと、外の物が応答しない時に既定の 360 分まで数えられる。
 
