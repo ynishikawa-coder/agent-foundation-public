@@ -78,7 +78,6 @@ export const RULES = {
     "option_chars": 30,
     "option_detail_chars": 40,
     "change_chars": 40,
-    "questions_per_page": 12,
     "evidence": 3,
     "where_chars": 60,
     "quote_chars": 80,
@@ -907,7 +906,6 @@ export function checkPage(page, { valuesPath = null, valuesStarts = [], values =
   const whoOf = new Map(qs.map((q) => [q.key, q.who]));
 
   if (!qs.length) red.push("問い（data-qkey を持つ箱・データの questions）が 1 つも無い");
-  if (qs.length > limits.questions_per_page) red.push(`問いが ${qs.length} 個（1 枚 ${limits.questions_per_page} 問まで＝要らない問いを外すか 2 枚に分ける）`);
   const keys = qs.map((q) => q.key);
   for (const k of new Set(keys.filter((k, i) => keys.indexOf(k) !== i))) red.push(`問いの鍵「${k}」が重なっている（鍵は 1 問に 1 つ）`);
 

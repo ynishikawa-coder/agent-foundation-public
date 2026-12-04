@@ -1,0 +1,1 @@
+- 壊れる: qa-html の 1 枚の問いの数の上限（12 問・`limits.questions_per_page`）を外した。1 回に送る問いは数にかかわらず 1 枚の確認ページにまとめる（12 問を超えると 2 枚に分けていたため、お客さんへ 1 回で送る物が複数の HTML に割れていた）。会社の表の `docs-kit.qa-html.limits.questions_per_page` は知らない鍵として赤になる

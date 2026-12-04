@@ -55,7 +55,6 @@ LIMIT_ROWS = {
     "option_chars": ("選択肢の見出し", r"(\d+) 字"),
     "change_chars": ("この答えで変わる事", r"(\d+) 字"),
     "option_detail_chars": ("選択肢の添え書き", r"(\d+) 字"),
-    "questions_per_page": ("1 枚の問いの数", r"(\d+) 問"),
 }
 
 

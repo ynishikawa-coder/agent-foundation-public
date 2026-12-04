@@ -226,12 +226,12 @@ def test_qa_html_の検査は知らない鍵で赤(tmp_path):
 
 @needs_node
 def test_qa_html_の検査は_limits_why_の知らない鍵でも赤(tmp_path):
-    r = make_repo(tmp_path, {"docs-kit": {"qa-html": {"why": {"onse": "x"}, "limits": {"questions_per_page": "3"}}}})
+    r = make_repo(tmp_path, {"docs-kit": {"qa-html": {"why": {"onse": "x"}, "limits": {"clips": "3"}}}})
     res = subprocess.run(["node", str(CHECK), str(GOOD_PAGE), "--json"], cwd=r, env=clean_env(),
                          capture_output=True, text=True)
     red = json.loads(res.stdout)["red"]
     assert any("docs-kit.qa-html.why.onse は知らない鍵" in x for x in red), red
-    assert any("docs-kit.qa-html.limits.questions_per_page の型が違う" in x for x in red), red
+    assert any("docs-kit.qa-html.limits.clips の型が違う" in x for x in red), red
 
 
 @needs_node
