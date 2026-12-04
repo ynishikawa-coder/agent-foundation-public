@@ -8,7 +8,7 @@
 原因: 名簿の形（plugin_sources）を読む口が土台に無く、別の repo の行を入れる手順の正本が土台の外にしか無かった。
 
 名簿（JSON か YAML・使う側の repo の file）:
-  plugin_sources: 行の並び。1 行 = {repo: <owner>/<repo>, ref: 枝の名・版の印 vX.Y.Z・latest, plugins: [名, …],
+  plugin_sources: 行の並び。1 行 = {repo: <owner>/<repo>, ref: 枝の名・版の印 vX.Y.Z・版の列 vX.Y（その列の最新の印 vX.Y.Z）・latest, plugins: [名, …],
     needs: 絶対 path（その file が在る窓だけ入れる）, window: 役の名（その役の窓だけ入れる）}。needs と window は一緒に書かない。
     {repo, entry} だけの行は土台そのもの（入口が入れる）＝ここでは飛ばす。知らない欄は止める（黙って無視しない）。
   windows: {役の名: その役の窓の枝の名の頭}（window を書く行が在る時だけ要る）。窓の役は名簿の file の在る repo の今の枝
@@ -39,6 +39,7 @@ ROW_KEYS = {"repo", "ref", "plugins", "needs", "window", "entry"}
 REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")   # シェルの文・add の出所へそのまま入れて意味が変わらない形
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+LINE_RE = re.compile(r"^v(\d+)\.(\d+)$")   # 版の列: その列の最新の印 vX.Y.Z と読む
 LATEST = "latest"
 Claude = Callable[..., "subprocess.CompletedProcess | None"]
 
@@ -92,7 +93,7 @@ def rows(roster: dict) -> list[dict]:
             continue
         ref, names, needs, window = s.get("ref"), s.get("plugins"), s.get("needs"), s.get("window")
         if not (isinstance(ref, str) and REF_RE.match(ref)):
-            raise ValueError(f"plugin_sources[{i}]（{repo}）の ref {ref!r} が読めない（枝の名・vX.Y.Z・latest）")
+            raise ValueError(f"plugin_sources[{i}]（{repo}）の ref {ref!r} が読めない（枝の名・vX.Y.Z・vX.Y・latest）")
         if not (isinstance(names, list) and names and all(isinstance(n, str) and REF_RE.match(n) for n in names)):
             raise ValueError(f"plugin_sources[{i}]（{repo}）の plugins が名の並びでない")
         if needs is not None and (window is not None or not needs_ok(needs)):
@@ -149,15 +150,19 @@ def ls_remote(repo: str, *refs: str) -> dict | None:
 
 
 def resolve(row: dict) -> tuple[str, str | None]:
-    """(入れる ref, その commit)。latest は一番新しい vX.Y.Z の印に置き換える（引けなければ ValueError）。"""
+    """(入れる ref, その commit)。latest は一番新しい vX.Y.Z の印に、版の列 vX.Y はその列で一番新しい vX.Y.Z の印に
+    置き換える（引けなければ ValueError）。"""
     ref = row["ref"]
-    if ref == LATEST:
+    line = LINE_RE.match(ref)
+    if ref == LATEST or line:
         tags = _tags(row["repo"])
         if tags is None:
-            raise ValueError(f"{row['repo']} の印の並び（git ls-remote --tags）が読めず latest を決められない")
-        vers = [(tuple(int(x) for x in m.groups()), n) for n in tags for m in [TAG_RE.match(n)] if m]
+            raise ValueError(f"{row['repo']} の印の並び（git ls-remote --tags）が読めず {ref} を決められない")
+        vers = [(v, n) for n in tags for m in [TAG_RE.match(n)] if m
+                for v in [tuple(int(x) for x in m.groups())] if not line or v[:2] == tuple(int(x) for x in line.groups())]
         if not vers:
-            raise ValueError(f"{row['repo']} の latest（一番新しい vX.Y.Z の印）が引けない")
+            want = f"版の列 {ref}（{ref}.Z の印）" if line else "latest（一番新しい vX.Y.Z の印）"
+            raise ValueError(f"{row['repo']} の {want}が引けない")
         ref = max(vers)[1]
     got = ls_remote(row["repo"], f"refs/heads/{ref}", f"refs/tags/{ref}", f"refs/tags/{ref}^{{}}") or {}
     for k in (f"refs/tags/{ref}^{{}}", f"refs/tags/{ref}", f"refs/heads/{ref}"):

@@ -1,0 +1,1 @@
+- 足した: 土台の入口が読む名簿の plugin_sources の行の ref に、版の列 vX.Y（例 v0.64）を書けるようにした。その repo の印のうち同じ X.Y で一番新しい vX.Y.Z の印で入れ、その列の印が無ければ入れずに「版の列 vX.Y（vX.Y.Z の印）が引けない」と名指す（scripts/setup_lines.py）。枝の名・vX.Y.Z・latest の読み方は今までと同じ（土台の中だけ）。
