@@ -9,8 +9,16 @@ on:
 permissions:
   contents: read
 
+# 同じ PR の古い走りは新しい push で止める（docs/Actions の課金と workflow の形.md の 1）。
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # check と plugin-smoke は PR だけで回す。合流の後の main への push で同じ試験を回し直さない（読む人が居ない・
+  # 合わせた木は PR で既に試した）。main への push で回すのは公開の検査だけ。
   check:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -62,6 +70,7 @@ jobs:
   # job の名 plugin-smoke を変えない（main の守りの必須の検査と、見回りがこの名で見る）。
   plugin-smoke:
     name: plugin-smoke
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -76,7 +85,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event.pull_request.head.sha }}
           path: pr-head
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -90,16 +99,15 @@ jobs:
           python3 -m pip install --quiet -r scripts/requirements.txt
           npm install -g --silent @anthropic-ai/claude-code
           claude --version
-      - name: PR の枝の先端（main への push は main の先端）を使う側と同じ入れ方で入れて起動する
+      - name: PR の枝の先端を使う側と同じ入れ方で入れて起動する
         # 目録の出所の ref は枝の名でなく先端の SHA を渡す。claude は ref が英数字と /._+@- の外の字（日本語など）だと
         # 入れた plugin の commit を台帳に書かず（version unknown）、枝の名の付け方で赤になる。SHA は名に頼らない。
         # 外から来る値なので run に直に埋めず env で渡す。
         env:
-          SRC_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-          SRC_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SRC_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          SRC_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 pr-head/scripts/plugin_smoke.py --repo pr-head --source "${SRC_REPO}#${SRC_SHA}" --expect-sha "${SRC_SHA}"
       - name: 根の木が PR の枝に main を合わせた commit か確かめる（親の 1 つが PR の枝の先端）
-        if: github.event_name == 'pull_request'
         env:
           MERGED_SHA: ${{ github.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}

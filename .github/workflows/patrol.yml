@@ -7,6 +7,7 @@ on:
     - cron: "17 21 * * *"   # 毎日 06:17 日本時間（cron は UTC で書く）
   push:
     branches: [main]
+    paths: ["public-guard/**", ".github/workflows/patrol.yml"]   # 見回りの中身が変わった合流だけ（他の合流で毎回回さない）
   workflow_dispatch:
 
 permissions:

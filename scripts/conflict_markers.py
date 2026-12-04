@@ -30,7 +30,7 @@ from pathlib import Path
 
 MARKER = re.compile(r"^(?:(?:<{7}|\|{7}|>{7})(?:[ \t].*)?|={7})\r?$")
 ROOT_CAUSE = ("直し: 意図（配る物が 1 つの版の文だけで届く）とのずれから入り、両方の版を読んで 1 つの文に合わせ、なぜ印のまま commit できたか"
-              "（衝突を解いた後に check_all を回さず push した等）を細目 §3「まず構造を疑う」で探して直す")
+              "（衝突を解いた後に印を探さず push した等）を細目 §3「まず構造を疑う」で探して直す")
 BOMS = ((b"\xff\xfe\x00\x00", "utf-32-le"), (b"\x00\x00\xfe\xff", "utf-32-be"),
         (b"\xff\xfe", "utf-16-le"), (b"\xfe\xff", "utf-16-be"))
 

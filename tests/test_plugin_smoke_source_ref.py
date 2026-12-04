@@ -9,7 +9,7 @@ import re
 
 from test_plugin_smoke_merged_tree import CI, _key, steps
 
-HEAD = "${{ github.event.pull_request.head.sha || github.sha }}"
+HEAD = "${{ github.event.pull_request.head.sha }}"
 
 
 def problems(yml: str) -> list[str]:

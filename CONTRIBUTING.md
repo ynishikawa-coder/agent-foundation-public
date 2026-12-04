@@ -70,13 +70,13 @@
 - **新しい試験は守る約束の名の新しい file に置く**（元から在る `tests/test_*.py` の試験を増やさない）。並ぶ PR が同じ file の末尾へ足すと 1 本入るたびに残りが全部衝突するので、足す所を PR ごとに分ける。直す・消す・parametrize の行を足すのはよい。
 - まだ無い物（他の窓が先に置く物）に頼る試験は、無い間は `pytest.skip` で飛ばし、理由を書く。消さない・赤のまま置かない。
 - 赤は試験を飛ばす・消すで消さず、その試験が守る意図とのずれから入って細目 §3「まず構造を疑う」で原因を探して直す。
-- 手元で走らせる: `bash scripts/check_all.sh`（CI と同じ入口）。試験だけなら `python3 -m pytest -q tests/`。
+- 手元で走らせるのは差分が触る試験だけ（例 `python3 -m pytest -q tests/test_<触った約束>.py`）。全部の試験は CI の job `check`（入口 `bash scripts/check_all.sh`）が PR で 1 回回すので、手元で全部を回し直さない。分からない時に「全部回す」へ倒さない。
 
 ## 6. 検査の入口（CI）
 
-- CI は `.github/workflows/ci.yml`。`main` への push と、すべての PR で走る。
-- CI の job は `check`（入口は `bash scripts/check_all.sh` の 1 本）と `public-guard`（公開の検査）と `plugin-smoke`（PR の枝を使う側と同じ入れ方で入れて窓を起動し、核の差し込み・守りの hook・skill の読み込みを見る。本物の claude を要る試験＝印 `real_claude` の付いた試験もここで回す）。どの job も 5 分で切る（`timeout-minutes: 5`）。`check_all.sh` は中で pytest（`tests/`・CI では印 `real_claude` を外す）と、`scripts/checks/*.sh` を順に走らせる。
-- 検査を足す時は `scripts/checks/<名前>.sh` を足すか、`tests/` に試験を足す。`ci.yml` と `check_all.sh` は書き換えなくてよい。`scripts/checks` には 1 段の `*.sh` だけを置く（終わり方 0 が緑・ほかは赤）。
+- CI は `.github/workflows/ci.yml`。試験の job（`check`・`plugin-smoke`）はすべての PR でだけ走り、合流の後の `main` への push では回し直さない（PR で合わせた木を試した記録を読む）。`main` への push で走るのは `public-guard` だけ。同じ PR の古い走りは新しい push で止める（`docs/Actions の課金と workflow の形.md`）。
+- CI の job は `check`（入口は `bash scripts/check_all.sh` の 1 本）と `public-guard`（公開の検査）と `plugin-smoke`（PR の枝を使う側と同じ入れ方で入れて窓を起動し、核の差し込み・守りの hook・skill の読み込みを見る。本物の claude を要る試験＝印 `real_claude` の付いた試験もここで回す）。`check` は 10 分、ほかの job は 5 分で切る（`timeout-minutes`）。`check_all.sh` は中で pytest（`tests/`・CI では印 `real_claude` を外す）と、`scripts/checks/*.sh` を順に走らせる。
+- 検査を足すのは、何の壊れを見張るか 1 行で言える時だけ（§5・核 §3）。足す時は `scripts/checks/<名前>.sh` を足すか、`tests/` に試験を足す。`ci.yml` と `check_all.sh` は書き換えなくてよい。`scripts/checks` には 1 段の `*.sh` だけを置く（終わり方 0 が緑・ほかは赤）。
 - pytest の版と、試験が読む python の部品（yaml を読む PyYAML）の版は `scripts/requirements.txt` の 1 か所（CI はこの file で入れる）。試験が要る部品（node・playwright・ブラウザ）が無くて飛ばす時は `tests/needs.py` を試験の頭で呼ぶ。小箱で入口を回す試験は `tests/entry_box.py` の `box_env` の環境で回す。
 - `check_all.sh` の最後の行が `check_all: 緑` なら通り、`check_all: 赤 …` なら止まり。止まったら赤の行を 1 つずつ潰さず、外れた意図とのずれから入って細目 §3「まず構造を疑う」で原因を探して直す。
 
