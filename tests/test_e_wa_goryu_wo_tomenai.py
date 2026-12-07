@@ -12,7 +12,7 @@ CORE = ROOT / "plugins" / "core" / "核.md"
 REVIEW = ROOT / "plugins" / "checker" / "skills" / "review-pr" / "SKILL.md"
 CONTRIB = ROOT / "CONTRIBUTING.md"
 
-合流の_1_行 = ("main へ入れる前に、使う側に届く誤りが無い事を、書いた窓と別の目で確かめる。"
+合流の_1_行 = ("使う側に届く誤りが無い事を書いた窓と別の目で確かめ、書いた窓が main へ入れる。"
               "機械で証明できる所は機械の緑がその確かめ。")
 戻ってはいけない = ["差がある・照らせない時は止めて聞く", "先に絵を描き", "③の照らし方", "点 13"]
 
