@@ -393,7 +393,7 @@ def capture(data, vals):
         return ""
     tpath = str(data.get("transcript_path") or "")
     if "/subagents/" in tpath.replace(os.sep, "/"):
-        return ""     # 助手の中の使い捨ての文脈＝オーナーに出た問いではない
+        return ""     # サブエージェントの中の使い捨ての文脈＝オーナーに出た問いではない
     unanswered, pairs = split_response(data.get("tool_response"))
     if unanswered is None:
         return ""

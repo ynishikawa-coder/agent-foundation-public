@@ -146,7 +146,7 @@ def test_答えが返れば台帳から降りて冒頭に出ず_隣には行き�
     assert hook(env, "start", {"session_id": "s3"}) == {}
 
 
-def test_助手の中の問いは台帳に積まない(env):
+def test_サブエージェントの中の問いは台帳に積まない(env):
     assert hook(env, "post", ask_result(tpath="/x/subagents/a.jsonl")) == {}
     assert hook(env, "start", {"session_id": "s2"}) == {}
 

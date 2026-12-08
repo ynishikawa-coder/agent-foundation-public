@@ -42,7 +42,7 @@ def test_線の_1_手前では出ず_越えたら出る(ask):
     assert ask([ASK, _reply(LINE)], sid="a") == ""
     text = ask([ASK, _reply(LINE + 1)], sid="b")
     assert text == kaku.CONTEXT_NOTE.format(n=LINE + 1)
-    assert "細目 §8" in text and "新しい窓" not in text and "助手" not in text
+    assert "細目 §8" in text and "新しい窓" not in text and "サブエージェント" not in text
 
 
 def test_同じ窓で_2_回出さない(ask):
@@ -56,7 +56,7 @@ def test_要約の後に返事がまだ無ければ出さない(ask, mark):
     assert ask([ASK, _reply(LINE + 1)] + mark + [ASK]) == ""
 
 
-def test_助手の行は数えない(ask):
+def test_サブエージェントの行は数えない(ask):
     assert ask([ASK, _reply(1000), _reply(LINE + 1, isSidechain=True)]) == ""
 
 
