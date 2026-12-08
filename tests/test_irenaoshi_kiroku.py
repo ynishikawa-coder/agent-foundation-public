@@ -1,6 +1,6 @@
 """入れ直しと記録の後片付け（原因の台帳の 5 行の束）の受け入れの試験。
 
-1. 助手（isSidechain）の行を外すのは会話ログの読み 1 か所（main_rows）: last_used と _used が同じ行を同じに数える。
+1. サブエージェント（isSidechain）の行を外すのは会話ログの読み 1 か所（main_rows）: last_used と _used が同じ行を同じに数える。
 2. 先端で畳まれた差し込みの file は、古い窓でも入っている古い本文で差し込まない。
 3. 外せなかった plugin は入口の記録（setup.json の left）と起動の知らせに名指す。
 4. 版ごと・窓ごとの記録は古い物を消し、今の版と立っている窓の記録は残す。
@@ -27,7 +27,7 @@ import setup_plugins  # noqa: E402
 M = kaku.MARKET
 
 
-# ── 1. 助手の行の外しは 1 か所 ──
+# ── 1. サブエージェントの行の外しは 1 か所 ──
 
 def _row(kind, n=None, side=False, **extra):
     r = {"type": kind, "isSidechain": side, **extra}
@@ -36,13 +36,13 @@ def _row(kind, n=None, side=False, **extra):
     return json.dumps(r)
 
 
-def test_1_助手の行が混ざった会話ログで_last_used_と_used_は同じ行を同じに数える(tmp_path):
+def test_1_サブエージェントの行が混ざった会話ログで_last_used_と_used_は同じ行を同じに数える(tmp_path):
     lines = [_row("assistant", 100), _row("user"), _row("assistant", 900, side=True),
              _row("system", side=True, subtype="compact_boundary"), _row("user", side=True)]
     log = tmp_path / "t.jsonl"
     log.write_text("\n".join(lines) + "\n", encoding="utf-8")
     counted = [n for n in map(kaku._used, kaku.main_rows(lines)) if n is not None]
-    assert counted == [101]                        # 本筋の行だけ（助手の 900 も、助手の要約の印も数えない）
+    assert counted == [101]                        # 本筋の行だけ（サブエージェントの 900 も、サブエージェントの要約の印も数えない）
     assert kaku.last_used(str(log)) == counted[0]  # last_used も同じ行を同じに数える
     assert all(not r.get("isSidechain") for r in kaku.main_rows(lines))
 

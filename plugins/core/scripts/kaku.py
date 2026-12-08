@@ -1771,7 +1771,7 @@ CONTEXT_NOTE = ("[core] この窓の器が {n} token を使った（自動の要
 
 
 def main_rows(lines: list[str]):
-    """会話ログの行のうち本筋の行（dict で isSidechain でない物）を後ろから順に返す。助手の行を外すのはここ 1 か所
+    """会話ログの行のうち本筋の行（dict で isSidechain でない物）を後ろから順に返す。サブエージェントの行を外すのはここ 1 か所
     （要約の印も器の量もこの行だけを読む）。"""
     for line in reversed(lines):
         try:
