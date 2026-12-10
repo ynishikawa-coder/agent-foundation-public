@@ -664,7 +664,7 @@ def test_核から細目へ移した物が細目に在る():
 FURUMAI_WORDS = {  # 既定の要の語: 振る舞い.md だけに在り、細目に戻らない（2 か所に書かない）
     "並走": ["着手と言われたら進める", "早く終わる独立作業",
              "共有の調べは一度", "担当の前提と参照先", "結論・根拠・残り", "窓は触る file を宣言し", "PR は話題で分ける",
-             "合流は 1 回にまとめない", "届け方は CONTRIBUTING.md §8", "後から入る PR がつなぎを持つ",
+             "仕事ごとに PR を親の枝へ束ね", "main へ 1 回で入れる", "後から入る PR がつなぎを持つ",
              "他が待つ時間を見込みに数える"],
     "後継": ["1 本の列にせず"],
     "範囲": ["止まる条件は狭く", "黙って縮めない"],
@@ -687,13 +687,13 @@ def test_振る舞いの既定は全部_振る舞い_md_に在り細目に戻ら
             "「たぶん」「概ね」", "削らない・選ばない", "5 分を超え", "③は 1 本の列", "説明・振り返りの頼みでもこの 4 段",
             "広く任された物として進め", "依頼文の出来を人に求めない",
             # 並走・逃げ場の中身を細目に写し戻すと赤（細目は振る舞いの既定「並走」を指すだけ）
-            "PR は話題で分ける", "合流は 1 回にまとめない", "つなぎを持つ", "待つ時間を見込みに数える", "時刻でなく手を打ち直す"]
+            "PR は話題で分ける", "親の枝へ束ね", "つなぎを持つ", "待つ時間を見込みに数える", "時刻でなく手を打ち直す"]
     back = [o for o in olds if o in saimoku]
     assert not back, f"振る舞いの既定が細目にも書かれた（2 か所）: {back}"
 
 
-def test_並走の届け方は_CONTRIBUTING_の_8_を指し_版の_PR_を言わない():
-    """並走が「版の PR が束ねて上げる」に戻る・指す先の §8 から「版は無い」が消えると赤（届け方の正本は CONTRIBUTING.md §8）。"""
+def test_並走は版の_PR_を言わず_届け方の_CONTRIBUTING_の_8_に版は無い():
+    """並走が「版の PR が束ねて上げる」に戻る・届け方の正本 CONTRIBUTING.md §8 から「版は無い」が消えると赤。"""
     furumai = (PLUGIN / "振る舞い.md").read_text(encoding="utf-8")
     assert "版の PR" not in furumai, "並走が版の PR の届け方に戻った"
     contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
@@ -838,3 +838,12 @@ def test_検査の入口は落ちた本の名を最後の行に返し緑なら�
     test.write_text("def test_x():\n    assert True\n", encoding="utf-8")
     green = run()
     assert green.returncode == 0 and green.stdout.strip().splitlines()[-1] == "check_all: 緑"
+
+
+def test_手順の_PR_の_base_は並走の束ね方と同じ():
+    """並走は「親の枝へ束ね main へ 1 回」なのに、手順 CONTRIBUTING.md §1 が全部の PR の base を main と言い切ると赤。"""
+    furumai = (PLUGIN / "振る舞い.md").read_text(encoding="utf-8")
+    assert "親の枝へ束ね" in furumai
+    s1 = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8").split("\n## 1.", 1)[1].split("\n## ", 1)[0]
+    assert "PR の base は `main`。" not in s1, "§1 が全部の PR の base を main と言い切っている"
+    assert "親の枝" in s1 and "`main` へは PR を 1 本だけ出す" in s1, "§1 に親の枝へ束ねる手順が無い"
