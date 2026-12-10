@@ -692,8 +692,8 @@ def test_振る舞いの既定は全部_振る舞い_md_に在り細目に戻ら
     assert not back, f"振る舞いの既定が細目にも書かれた（2 か所）: {back}"
 
 
-def test_並走の届け方は_CONTRIBUTING_の_8_を指し_版の_PR_を言わない():
-    """並走が「版の PR が束ねて上げる」に戻る・指す先の §8 から「版は無い」が消えると赤（届け方の正本は CONTRIBUTING.md §8）。"""
+def test_並走は版の_PR_を言わず_届け方の_CONTRIBUTING_の_8_に版は無い():
+    """並走が「版の PR が束ねて上げる」に戻る・届け方の正本 CONTRIBUTING.md §8 から「版は無い」が消えると赤。"""
     furumai = (PLUGIN / "振る舞い.md").read_text(encoding="utf-8")
     assert "版の PR" not in furumai, "並走が版の PR の届け方に戻った"
     contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
@@ -838,3 +838,12 @@ def test_検査の入口は落ちた本の名を最後の行に返し緑なら�
     test.write_text("def test_x():\n    assert True\n", encoding="utf-8")
     green = run()
     assert green.returncode == 0 and green.stdout.strip().splitlines()[-1] == "check_all: 緑"
+
+
+def test_手順の_PR_の_base_は並走の束ね方と同じ():
+    """並走は「親の枝へ束ね main へ 1 回」なのに、手順 CONTRIBUTING.md §1 が全部の PR の base を main と言い切ると赤。"""
+    furumai = (PLUGIN / "振る舞い.md").read_text(encoding="utf-8")
+    assert "親の枝へ束ね" in furumai
+    s1 = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8").split("\n## 1.", 1)[1].split("\n## ", 1)[0]
+    assert "PR の base は `main`。" not in s1, "§1 が全部の PR の base を main と言い切っている"
+    assert "親の枝" in s1 and "`main` へは PR を 1 本だけ出す" in s1, "§1 に親の枝へ束ねる手順が無い"
