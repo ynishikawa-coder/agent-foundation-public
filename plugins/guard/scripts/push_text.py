@@ -30,7 +30,7 @@ OK_MARK = "PUSH-TEXT-OK"
 SHOWN = 12
 MCP_WRITE = ("push_files", "create_or_update_file")
 HOW = ("直し方: 当たった所を書き直し、その commit ごと作り直す（消す commit を足しても履歴に残る）。もう push 済みの秘密は、消す前に"
-       "鍵を作り直す。")
+       "鍵を作り直す。その中身がなぜ commit に入ったかを細目 §3「まず構造を疑う」で探して直す。")
 # 全体の core.hooksPath を向けると repo の .git/hooks が走らなくなるので、同じ名の物へ中継する
 CHAIN = ("applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit", "prepare-commit-msg",
          "commit-msg", "post-commit", "pre-rebase", "post-checkout", "post-merge", "post-rewrite", "sendemail-validate",
@@ -261,9 +261,8 @@ def install(data, vals):
 # ── hook を通らない打ち方 ──
 SKIP_VERIFY = re.compile(r"^--no-v(e(r(i(f(y)?)?)?)?)?$")
 CONFIG_READ = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "-l", "--list"}
-CONFIG_WRITE = {"--unset", "--unset-all", "--add", "--replace-all"}
+CONFIG_WRITE = ("--uns", "--add", "--rep")      # 縮めた旗（--unset-a など）も当てる
 CONFIG_ARG = {"-f", "--file", "--blob", "-t", "--type", "--default", "--comment", "--value", "--url"}
-PREFIX = ("env", "export", "command", "exec", "nohup", "time", "!", "declare", "sudo")
 SHELLS = ("bash", "sh", "zsh", "dash", "ksh", "eval")
 NO_HOOK = ("send-pack", "http-push")
 
@@ -271,29 +270,29 @@ NO_HOOK = ("send-pack", "http-push")
 def _git_at(tok):
     """git（git-push のような直の名も）の語の位置か None。"""
     for i, t in enumerate(tok):
+        if i and tok[i - 1] in ("-u", "--user") and "sudo" in tok[:i]:
+            continue                    # sudo -u の後ろは人の名
         if os.path.basename(t.lstrip("\\")) in ("git", "git-push", "git-config", *("git-" + n for n in NO_HOOK)):
             return i
     return None
 
 
 def _env_changes(tok):
-    """その段が変える環境変数の (NAME の並び, 後ろの git にも効くか)。env -u・env -i で消す HOME も変える側に数える。"""
+    """その段が変える環境変数の (NAME の並び, その段の外か中の git に効くか)。env -u・env -i・unset で消す HOME も数える。
+    効かないと言うのは、頭が代入か env で、git も shell も居ない普通の命令だけに付く時だけ。ほかは効く側へ倒す。"""
     at = _git_at(tok)
-    out, head = [], ""
-    for i, t in enumerate(tok if at is None else tok[:at]):
-        m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=", t)
-        if m:
-            out.append(m.group(1))
-        elif t.startswith("-") or t in PREFIX:
-            if tok[0] != "sudo" and "env" in tok[:i] and (t in ("-i", "-", "--ignore-environment")
-                                   or t in ("-uHOME", "--unset=HOME") or (t in ("-u", "--unset") and tok[i + 1:i + 2] == ["HOME"])):
-                out.append("HOME")
-        elif at is None and not (i and tok[i - 1] in ("-u", "--unset", "-C", "--chdir")):
-            head = os.path.basename(t)
-            break
-    if head == "unset":
-        return [t for t in tok[1:] if t in ("HOME", "XDG_CONFIG_HOME")], True
-    return out, at is not None or not head or head in SHELLS
+    front = tok if at is None else tok[:at]
+    out = [m.group(1) for m in (re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=", t) for t in front) if m]
+    for i, t in enumerate(front):
+        if "env" in front[:i] and (t in ("-i", "-", "--ignore-environment", "-uHOME", "--unset=HOME")
+                                   or t in ("-u", "--unset") and front[i + 1:i + 2] == ["HOME"]):
+            out.append("HOME")
+    if "unset" in front:
+        out += [t for t in front if t in ("HOME", "XDG_CONFIG_HOME")]
+    plain = [t for t in front if t != "env" and not t.startswith("-") and not re.match(r"^\w+=", t)]
+    alone = (at is None and bool(plain) and (tok[0] == "env" or re.match(r"^\w+=", tok[0]) is not None)
+             and not any(os.path.basename(t) in SHELLS or "git" in t for t in plain))
+    return out, not alone
 
 
 def _config_writes(args):
@@ -308,7 +307,7 @@ def _config_writes(args):
             pos.append(a)
     if CONFIG_READ & set(args) or pos[:1] in (["get"], ["list"]):
         return False
-    return bool(CONFIG_WRITE & set(args)) or len(pos) > 1
+    return any(a.startswith(CONFIG_WRITE) for a in args) or len(pos) > 1
 
 
 def _git_sub(tok):
@@ -342,15 +341,15 @@ def bypass(cmd):
         opts, sub, args = got
         dirs += [opts[k + 1] for k, o in enumerate(opts[:-1]) if o == "-C"]
         # 命令に書いた alias（-c alias.p=…・git config alias.p …）は、中の語も同じ物として見る
-        inner = re.findall(r"[^\s'\";=!]+", " ".join(a for a in opts if a.lower().startswith("alias.")))
+        inner = re.findall(r"[^\s'\";=!()]+", " ".join(a for a in opts if a.lower().startswith("alias.")))
         if sub == "config" and any(a.lower().startswith("alias.") for a in args):
-            inner += re.findall(r"[^\s'\";=!]+", " ".join(args))
+            inner += re.findall(r"[^\s'\";=!()]+", " ".join(args))
         for n in NO_HOOK:
             if sub == n or n in inner or "git-" + n in inner:
                 why = why or "%s（pre-push の hook を通らない送り方）" % n
         if any("core.hookspath" in t.lower() for t in opts + inner) or (sub == "config" and (
                 any("core.hookspath" in a.lower() for a in args) and _config_writes(args)
-                or "core" in args and {"--remove-section", "--rename-section", "remove-section", "rename-section"} & set(args))):
+                or "core" in args and any(a.lstrip("-").startswith(("rem", "ren")) for a in args))):
             why = why or "core.hooksPath を変える（照らしの hook を外す）"
         if sub == "push" or "push" in inner or "git-push" in inner or sub.startswith(("$", "`")):
             push = True

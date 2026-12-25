@@ -239,7 +239,8 @@ def segments(cmd, depth=0):
         prev = None
         while prev != seg:   # 頭の X=y・env・nice など、path・引用符付きの git、git の -C・-c・--git-dir を外す
             prev = seg
-            seg = re.sub(r"^([A-Za-z_][A-Za-z0-9_]*=\S*|env|command|exec|nohup|time|builtin|!|nice|ionice|"
+            # 値を取る旗（env -u NAME・env -C DIR・timeout -s SIG・xargs -I {}・exec -a 名）は値ごと外す
+            seg = re.sub(r"^([A-Za-z_][A-Za-z0-9_]*=\S*|-[uCsIa]\s+\S+|--(?:unset|chdir|signal)\s+\S+|env|command|exec|nohup|time|builtin|!|nice|ionice|"
                          r"caffeinate|stdbuf|xargs|timeout|--?[A-Za-z][\w-]*(=\S+)?|-?\d+(\.\d+)?[smhd]?)\s+", "", seg)
             seg = re.sub(r"^(?:\\|['\"])?(?:\S*/)?git(?:['\"])?(?=\s|$)", "git", seg)
             seg = re.sub(r"^git\s+((-C|-c)\s+\S+|--(git-dir|work-tree|namespace|exec-path)(=\S+|\s+\S+)|"
