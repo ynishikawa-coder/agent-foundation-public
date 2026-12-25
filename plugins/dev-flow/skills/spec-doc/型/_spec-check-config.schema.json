@@ -1,0 +1,89 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "設計書の型 per-case 意味検査 config",
+  "_about": [
+    "案件ごとの『旧決定の言い換え残存』を機械で炙り出すための per-case config。",
+    "型-universal checks（禁止語/スナップショット語/非正規状態語/トレーサビリティ/伝播/P0核）は",
+    "check_spec_doc.py が同梱で持つ＝ここには書かない。ここに書くのは案件固有の意味矛盾だけ。",
+    "= 旧決定の言い換え残存を炙り出す正規表現の並び（案件が持つ semantic 層）。",
+    "配置: 案件の 設計書/_spec-check-config.json（任意。無い案件は universal だけ走る）。",
+    "証跡台帳: 設計書/_spec-check-台帳.json（dead ヒットの classify 結果＝ALLOW/BLOCK を記録）。",
+    "本ファイルは schema＋記入例。/spec-doc の guided authoring が案件の決定台帳から findings を起こす。"
+  ],
+  "type": "object",
+  "required": ["findings"],
+  "properties": {
+    "_about": {
+      "description": "この config が何の案件用か・いつ author したかの自由記述メモ",
+      "type": "string"
+    },
+    "findings": {
+      "type": "array",
+      "description": "案件固有の意味検査（旧決定の言い換え残存を炙り出す dead 正規表現群）",
+      "items": {
+        "type": "object",
+        "required": ["key", "正解", "dead", "note"],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "検査キー（例 F1_旧承認方式）。前方一致で --key 指定できる。台帳の check 列と一致させる",
+            "pattern": "^F[0-9]+[_A-Za-z0-9ぁ-んァ-ヶ一-龠]*$"
+          },
+          "正解": {
+            "type": "string",
+            "description": "現行の確定仕様を1行で（どの決定IDで確定したか）。何が DEAD かの判定基準になる"
+          },
+          "dead": {
+            "type": "array",
+            "description": "消えるべき旧意味の言い換え群（Python re の正規表現）。行にマッチしたら候補として炙り出す",
+            "items": { "type": "string" },
+            "minItems": 1
+          },
+          "note": {
+            "type": "string",
+            "description": "人が文脈 classify する時の指針（何が LIVE=残ってよい／何が真 DEAD か）。例『更新ログの経緯記述は ALLOW／現行仕様として述べていれば BLOCK』"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "_example": {
+    "_about": "備品申請（作り物の例）の per-case 意味検査。決定台帳 DEC-001/DEC-002 から author。",
+    "findings": [
+      {
+        "key": "F1_旧承認方式",
+        "正解": "備品申請の承認は画面で行う（DEC-001）。",
+        "dead": [
+          "紙.{0,10}(承認|押印)",
+          "押印.{0,8}(が正|で確定)"
+        ],
+        "note": "更新ログ／経緯メモの旧表現引用は ALLOW（残存でなく訂正の記録）。現行仕様として『紙で承認』と述べていれば真 DEAD＝BLOCK（伝播で潰す）。"
+      },
+      {
+        "key": "F2_申請の主経路",
+        "正解": "申請の主経路は申請画面（DEC-002）。メールは稀な補助のみ。",
+        "dead": [
+          "メール.{0,6}で申請する",
+          "メール.{0,4}(が主|を主)"
+        ],
+        "note": "メール＝主/入口 の記述のみ DEAD。メール＝稀な補助 は LIVE（ALLOW）。"
+      }
+    ],
+    "_ledger_example": {
+      "_file": "_spec-check-台帳.json",
+      "triaged": [
+        {
+          "check": "F1_旧承認方式",
+          "doc": "02_業務要件.md",
+          "match": "旧『紙で承認』→",
+          "verdict": "ALLOW",
+          "reason": "v0.3 更新ログの是正記述。旧表現の引用＝経緯であり残存でない。",
+          "by": "<書いた人か窓>",
+          "date": "YYYY-MM-DD"
+        }
+      ]
+    }
+  }
+}

@@ -13,7 +13,7 @@ repo ごとに違う値は、repo の根（`git rev-parse --show-toplevel`）の
 
 | 鍵 | 使う所 | 無い時の既定 |
 |---|---|---|
-| `template_dir` | 型の一式（型ルールブック・生成コマンド `gen_spec_case.py`・gate `check_spec_doc.py`・config の schema）の置き場＝以下 `<型>` | 無し＝下の §型が無い repo で |
+| `template_dir` | 型の一式（型ルールブック・生成コマンド `gen_spec_case.py`・gate `check_spec_doc.py`・config の schema）の置き場＝以下 `<型>` | この skill に同梱の `型/`（ふつうは書かない。repo 固有の型を持つ時だけ書く） |
 | `save_place` | 設計書を書く所・seal の後に残す所（行の並び） | 作業中の repo の `docs/設計書/<案件名>/` へ PR で残す（公開の repo なら窓の scratchpad）。残した所を報告に書く |
 | `screen_design` | 画面の設計の持ち場 | 画面は別の設計に持ち、05 から指す |
 | `decision_match` | 15 §6 の過去の決定との照合の口（行の並び）。在る repo では「未照合」の行で seal が止まる | 無し＝§6 に「未照合（照合の口なし）」と書く（seal は知らせて通す） |
@@ -43,13 +43,6 @@ repo ごとに違う値は、repo の根（`git rev-parse --show-toplevel`）の
 
 - 設計書を要さない軽微修正・単発 UI 調整（型は「文書を増やすこと」が目的ではない＝右サイズ、P0 から刻む）。
 - 既に型で LOCKED 済みの案件への軽い追記は step4 のみ（scaffold し直さない）。
-
-## 型が無い repo で（`template_dir` が無い時）
-
-型の一式（生成コマンド・gate）はこのプラグインに入っていない（型は repo ごとに持つ）。表の `template_dir` が無い repo では:
-- Step1 の 2（生成コマンド）・各 step の機械チェック・Step3 の seal は回せない。Step1 の 1・3〜5 と Step2 の中身（原則の点検）は手で通す。
-- 案件の dir は窓の scratchpad に `00_プロダクト宣言.md`・`01_憲法.md`・`02_業務要件.md`・`12_段階.md`・`13_受入.md`・`15_台帳.md` から右サイズで起こす（Step2 の各項の形で書く）。
-- 渡す時は必ず「gate 未通過（型なし）＝形の機械の保証なし・中身は手で点検」と明記する。LOCKED にしない（`状態：Draft` のまま）。
 
 ---
 
@@ -93,7 +86,7 @@ python3 <型>/check_spec_doc.py <設計書dir>
 python3 <この skill の dir>/seal.py <設計書dir>
 echo $?   # 0=PASS でなければ出さない
 ```
-- `seal.py` は先に **15 §6 の決定照合**（Step2 の 8）を照らし、済んでいなければ gate を呼ばずに exit 1（直し方と外し方を出す）。済んでいれば表の `template_dir` の `check_spec_doc.py <設計書dir> --lock` を直に呼び、その終わりの値をそのまま返す（gate の中身は写さない・--lock は全 check を走らせる＝--key 併用は exit 2）。型が無い repo では exit 3（LOCK しない・Draft のまま）。照合だけ見たい時は `--match-only`。
+- `seal.py` は先に **15 §6 の決定照合**（Step2 の 8）を照らし、済んでいなければ gate を呼ばずに exit 1（直し方と外し方を出す）。済んでいれば `<型>` の `check_spec_doc.py <設計書dir> --lock` を直に呼び、その終わりの値をそのまま返す（gate の中身は写さない・--lock は全 check を走らせる＝--key 併用は exit 2）。表の `template_dir` が指す所に gate が無い時は exit 3（LOCK しない・Draft のまま。同梱の型へ黙って替えない）。照合だけ見たい時は `--match-only`。
 - 扱いは閉じた形だけを読む: 欄（表は「扱い」の列・箇条は最後の区切りの後）が `直した`／`覆す`／`覆す＝墓標へ`／`関係なし` のどれかちょうどで、添えるのは `（理由: …）` か `（根拠: …）` の 1 つだけ（理由に未定・まだ・聞く などが在れば済みでない）。§6 の中の地の文の行も止まる（表か箇条で書く）。
 - 照合を誤って止めた時: 15 §6 の行を「扱い」の列か 直した／覆す／関係なし の語で書き直す。同じ形で何度も誤るなら、値の表 `decision_match_allow`（行に当てる正規表現）に足す PR を出す（PR とレビューを通る＝窓の一存で外れない）。
 `--lock` が追加で強制するもの: **U4** 伝播未完（PROPAGATING 残）／**U6** P0核（00/01/15）存在／**U7** P0核の実質（未記入 `〔〕`・見出しだけ・02 状態3軸/15 台帳の実体が無い空 P0 を落とす）／**U8** 出自 manifest（`_spec-input.json` で hearing 由来 or 直接発火を宣言・要件未移送0）／**身元の境界**（`_spec-instance.json` の出自照合＝生成元の型 version+manifest_hash が現行 canonical と一致・古い型からの生成を BLOCK／生成 manifest 健全性＝case 置換済・adopted 非空・na 理由非空）。**未マーク案件（両 marker 無し）は --lock 不可**＝gen で起こすか §型ルールブック の backfill 手順で `_spec-instance.json` を付与。PASS すると合格証跡 `_spec-check-sealed.json`（gate 版・各文書 sha256・型出自）を出力する。**別リポ/別 agent へ渡した先は canonical 型 不要で `--lock` の代わりに `check_spec_doc.py <案件dir> --verify-receipt` で合格証跡を検証**（seal は型の正本に届く所で完結・下流は合格証跡を照らす）。

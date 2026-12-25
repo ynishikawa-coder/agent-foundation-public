@@ -117,9 +117,9 @@ def test_誤って止まる行は値の表で外せる(env):
     assert seal(repo, spec).returncode == 0
 
 
-def test_型が無い_repo_では照合が済んでも_LOCK_しない(env):
+def test_指した置き場に型が無ければ照合が済んでも_LOCK_しない(env):
     repo, spec = env
-    write_values(repo, {})
+    write_values(repo, {"template_dir": "無い所"})
     put15(spec, DONE_TABLE)
     res = seal(repo, spec)
     assert res.returncode == 3 and "LOCK しない" in res.stdout
