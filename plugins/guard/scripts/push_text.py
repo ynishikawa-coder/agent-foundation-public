@@ -30,7 +30,8 @@ OK_MARK = "PUSH-TEXT-OK"
 SHOWN = 12
 MCP_WRITE = ("push_files", "create_or_update_file")
 HOW = ("直し方: 当たった所を書き直し、その commit ごと作り直す（消す commit を足しても履歴に残る）。もう push 済みの秘密は、消す前に"
-       "鍵を作り直す。その中身がなぜ commit に入ったかを細目 §3「まず構造を疑う」で探して直す。")
+       "鍵を作り直す。消すだけで済ませず、この照らしの意図（外へ出せない物を commit に入れない）とのずれから入り、"
+       "入った原因を細目 §3「まず構造を疑う」で探して直す。")
 # 全体の core.hooksPath を向けると repo の .git/hooks が走らなくなるので、同じ名の物へ中継する
 CHAIN = ("applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit", "prepare-commit-msg",
          "commit-msg", "post-commit", "pre-rebase", "post-checkout", "post-merge", "post-rewrite", "sendemail-validate",
@@ -263,7 +264,6 @@ SKIP_VERIFY = re.compile(r"^--no-v(e(r(i(f(y)?)?)?)?)?$")
 CONFIG_READ = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "-l", "--list"}
 CONFIG_WRITE = ("--uns", "--add", "--rep")      # 縮めた旗（--unset-a など）も当てる
 CONFIG_ARG = {"-f", "--file", "--blob", "-t", "--type", "--default", "--comment", "--value", "--url"}
-SHELLS = ("bash", "sh", "zsh", "dash", "ksh", "eval")
 NO_HOOK = ("send-pack", "http-push")
 
 
@@ -284,14 +284,15 @@ def _env_changes(tok):
     front = tok if at is None else tok[:at]
     out = [m.group(1) for m in (re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=", t) for t in front) if m]
     for i, t in enumerate(front):
-        if "env" in front[:i] and (t in ("-i", "-", "--ignore-environment", "-uHOME", "--unset=HOME")
-                                   or t in ("-u", "--unset") and front[i + 1:i + 2] == ["HOME"]):
+        if "env" in (os.path.basename(x) for x in front[:i]) and (
+                re.match(r"^(-|-[a-z0]*i[a-z0]*|--i\S*|-uHOME|--un\w*=HOME)$", t)      # 束ねた旗・縮めた旗も
+                or re.match(r"^(-[a-z0]*u|--un\w*)$", t) and front[i + 1:i + 2] == ["HOME"]):
             out.append("HOME")
     if "unset" in front:
         out += [t for t in front if t in ("HOME", "XDG_CONFIG_HOME")]
-    plain = [t for t in front if t != "env" and not t.startswith("-") and not re.match(r"^\w+=", t)]
-    alone = (at is None and bool(plain) and (tok[0] == "env" or re.match(r"^\w+=", tok[0]) is not None)
-             and not any(os.path.basename(t) in SHELLS or "git" in t for t in plain))
+    plain = [t for t in front if os.path.basename(t) != "env" and not t.startswith("-") and not re.match(r"^\w+=", t)]
+    alone = (at is None and bool(plain) and (os.path.basename(tok[0]) == "env" or re.match(r"^\w+=", tok[0]) is not None)
+             and not any(os.path.basename(t) in D.SHELLS or re.search(r"\bgit\b", t) for t in plain))
     return out, not alone
 
 

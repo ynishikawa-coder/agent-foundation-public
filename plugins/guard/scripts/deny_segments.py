@@ -229,6 +229,18 @@ def split_cmd(cmd):
     return _scan(cmd)
 
 
+# 前置きの命令と、次の語を値に取るその命令の旗。同じ字でも命令で意味が違う（timeout -s は値を取り caffeinate -s は取らない）
+WRAPPERS = {
+    "env": "-u|-C|--unset|--chdir", "timeout": "-s|-k|--signal|--kill-after", "exec": "-a", "nice": "-n|--adjustment",
+    "ionice": "-c|-n|--class|--classdata", "stdbuf": "-i|-o|-e|--input|--output|--error", "caffeinate": "-t|-w",
+    "xargs": "-I|-a|-s|-n|-P|-L|-d|-E|--arg-file|--max-args|--max-procs|--max-chars|--delimiter|--replace",
+    "time": "-o|-f|--output|--format", "command": "", "nohup": "", "builtin": "",
+}
+WRAPPED = re.compile(r"^(?:\S*/)?(?:%s)\s+" % "|".join(
+    r"%s(?:\s+(?:%s-\S*))*" % (w, r"(?:%s)\s+\S+|" % f if f else "") for w, f in WRAPPERS.items()))
+SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish", "eval")
+
+
 def segments(cmd, depth=0):
     """命令を一つ一つに分ける（split_cmd）。sh -c・bash -c・eval の中も開く。"""
     out = []
@@ -239,9 +251,8 @@ def segments(cmd, depth=0):
         prev = None
         while prev != seg:   # 頭の X=y・env・nice など、path・引用符付きの git、git の -C・-c・--git-dir を外す
             prev = seg
-            # 値を取る旗（env -u NAME・env -C DIR・timeout -s SIG・xargs -I {}・exec -a 名）は値ごと外す
-            seg = re.sub(r"^([A-Za-z_][A-Za-z0-9_]*=\S*|-[uCsIa]\s+\S+|--(?:unset|chdir|signal)\s+\S+|env|command|exec|nohup|time|builtin|!|nice|ionice|"
-                         r"caffeinate|stdbuf|xargs|timeout|--?[A-Za-z][\w-]*(=\S+)?|-?\d+(\.\d+)?[smhd]?)\s+", "", seg)
+            seg = WRAPPED.sub("", seg)
+            seg = re.sub(r"^([A-Za-z_][A-Za-z0-9_]*=\S*|!|--?[A-Za-z][\w-]*(=\S+)?|-?\d+(\.\d+)?[smhd]?)\s+", "", seg)
             seg = re.sub(r"^(?:\\|['\"])?(?:\S*/)?git(?:['\"])?(?=\s|$)", "git", seg)
             seg = re.sub(r"^git\s+((-C|-c)\s+\S+|--(git-dir|work-tree|namespace|exec-path)(=\S+|\s+\S+)|"
                          r"--no-pager|--bare|--literal-pathspecs)\s+", "git ", seg)
@@ -250,8 +261,9 @@ def segments(cmd, depth=0):
             tok = shlex.split(seg)
         except ValueError:
             tok = []
-        if depth < 3 and tok and os.path.basename(tok[0]) in ("sh", "bash", "zsh", "eval"):
-            inner = tok[tok.index("-c") + 1] if "-c" in tok[:-1] else (" ".join(tok[1:]) if tok[0] == "eval" else "")
+        if depth < 3 and tok and os.path.basename(tok[0]) in SHELLS:
+            at = next((i for i, t in enumerate(tok[:-1]) if re.match(r"^-[A-Za-z]*c$", t)), None)   # -lc も -c
+            inner = tok[at + 1] if at else (" ".join(tok[1:]) if tok[0] == "eval" else "")
             out += segments(inner, depth + 1)
     return out
 
