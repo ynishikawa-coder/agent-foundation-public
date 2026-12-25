@@ -1,0 +1,2 @@
+- 足した: guard に、push の前に送る中身（足した行・commit と tag の説明・file の名・枝の名）の秘密と顧客の語を照らして止める見張り（plugins/guard/scripts/push_text.py）。顧客の語の束を持つ環境変数の名を `AF_PUSH_GUARD_BUNDLE_ENV` に置いた窓だけで働き、置かない窓は何も変わらない。hook を飛ばす打ち方（--no-verify・core.hooksPath の付け替えなど）と、MCP で file を直に書く道具の中身も同じ窓だけで見る
+- 直した: guard の deny の照らしが、値を取る旗の前置き（`env -u NAME`・`timeout -s SIG` など）の後ろの命令を見失って通していた
