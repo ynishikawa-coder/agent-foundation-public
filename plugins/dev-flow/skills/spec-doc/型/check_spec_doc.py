@@ -1332,25 +1332,44 @@ def validate_config(config_data):
     return errs
 
 
-_NO_SUPERSEDES_RE = re.compile(r"^[`*\s]*(なし|無し|N/A|-|—|–)?[`*\s]*([（(:：].*)?$", re.I)
+# 「旧決定の差し替えは無い」と読む値の閉じた形: 語ちょうどだけ。理由や括弧が付いた値・空・読めない値は在る側へ倒す
+# （「なし（DEC-000 は廃止）」「（DEC-000）」を無いと読んで素通しした）。
+_NO_SUPERSEDES = {"なし", "無し", "無", "該当なし", "N/A", "None", "-", "—", "–"}
+_DECISION_ID_RE = re.compile(r"(?<![A-Za-z])[A-Z]+-\w*\d")
+_SUPERSEDES_ITEM_RE = re.compile(r"^[-*+]\s*[`*]*supersedes[^:：]*[:：](.*)$")
+_OVERTURN_RE = re.compile(r"^[`*\s]*覆す")
+
+
+def _names_superseded(value):
+    return value.strip("`*。 \t") not in _NO_SUPERSEDES
 
 
 def has_superseded_decision(doc_lines):
-    """旧決定の差し替えが在るか。項目の名や説明文に語が在るだけでは立てない。
-    立てるのは ①`supersedes` の行の値が「なし」以外（読めない値も在る側へ倒す）
-    ②決定などの id が在る表の行の、どれかの欄が SUPERSEDED そのもの（語の説明の行は数えない） ③地の文が supersedes と決定の id を並べている。"""
+    """旧決定の差し替えが在るか。項目の名や説明文に語が在るだけでは立てない。立てるのは
+    ①`supersedes` の行（表・箇条）の値が「なし」ちょうどでない ②決定などの id が在る表の行のどれかの欄が SUPERSEDED
+    ③表の最後の欄か箇条の → の後が「覆す」（15 §6 で型の外の旧決定を覆すと決めた行） ④文が supersedes と決定の id を並べている。"""
     for lines in doc_lines.values():
         for line in lines:
             t = line.strip()
             if t.startswith("|"):
                 cells = [c.strip() for c in t.strip("|").split("|")]
-                if (any(c.strip("`* ") == "SUPERSEDED" for c in cells)
-                        and re.search(r"[A-Z]{2,}-\w*\d", t)):
+                if _DECISION_ID_RE.search(t) and any(
+                        re.match(r"^SUPERSEDED(?![A-Za-z])", c.strip("`* ")) for c in cells):
                     return True
-                if (cells[0].strip("`* ").startswith("supersedes")
-                        and not _NO_SUPERSEDES_RE.match(cells[1] if len(cells) > 1 else "")):
+                if "supersedes" in cells[0] and _names_superseded(cells[1] if len(cells) > 1 else ""):
                     return True
-            elif "supersedes" in t and re.search(r"DEC-\w*\d", t):
+                if len(cells) > 1 and _OVERTURN_RE.match(cells[-1]):
+                    return True
+                continue
+            item = _SUPERSEDES_ITEM_RE.match(t)
+            if item:
+                if _names_superseded(item.group(1)):
+                    return True
+                continue
+            if re.match(r"^[-*+]\s", t) and "→" in t and _OVERTURN_RE.match(t.rsplit("→", 1)[1]):
+                return True
+            if _DECISION_ID_RE.search(t) and ("supersedes" in t or (
+                    not t.startswith(">") and re.search(r"を\s*`?supersede", t))):
                 return True
     return False
 
@@ -1366,7 +1385,8 @@ def check_supersedes_config(doc_lines, config_has, config_findings, config_data)
     if not config_has:
         print("  ✗BLOCK supersedes が在るのに per-case config (_spec-check-config.json) が無い"
               "＝旧意味残存を機械検査していない。config を author するか、"
-              "不要なら findings 空 + _about に理由の config を置く。")
+              "不要なら findings 空 + _about に理由の config を置く。"
+              "\n    差し替えが無い案件で止まった時は、supersedes の値を『なし』とだけ書く（理由や括弧を付けない）。")
         return 1
     # MAJ-09: findings 空なら _about waiver を必須にする（空 config `{"findings":[]}` の silent 迂回を塞ぐ）
     if not config_findings:

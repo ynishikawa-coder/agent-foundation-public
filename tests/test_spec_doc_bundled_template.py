@@ -96,7 +96,7 @@ def test_差し替えた旧決定は_値で見分ける(monkeypatch):
         return checker.has_superseded_decision({"15": list(lines)})
 
     label = "| supersedes（廃止した旧決定ID・軸B=SUPERSEDED の後継指定）"
-    for value in ("なし", "`なし`", "なし（新規の案件）", "N/A: 新規", "—", ""):
+    for value in ("なし", "`なし`", "なし。", "該当なし", "N/A", "—"):
         assert not found(f"{label}| {value} |"), value
     assert not found("> §1 の DEC と supersedes は**この設計書の中**の決定しか見ない。")
     assert not found("| 軸B ライフサイクル | `SUPERSEDED` | 別決定へ置換済（後継 DEC を指す・終端）| 対象外 |"), "語の説明の行"
@@ -104,6 +104,20 @@ def test_差し替えた旧決定は_値で見分ける(monkeypatch):
     assert found(f"{label}| 旧い保存の決め |"), "読めない値は在る側へ倒す"
     assert found("| DEC-001 | 旧い決め | CONFIRMED | SUPERSEDED | 反映済 | Allowed |")
     assert found("- DEC-002 supersedes DEC-001")
+    # 「無い」と読むのは語ちょうどだけ。括弧や後ろの字が付いた値・空は在る側
+    for value in ("（DEC-000）", "(DEC-000)", "（旧 DEC-000 の保存方式を廃止）", "なし（DEC-000 は廃止）", "なし：旧い保存の決めを廃止",
+                  "N/A（DEC-000 を差し替え）", "—（DEC-000）", "- DEC-000", "なし（新規の案件）", ""):
+        assert found(f"{label}| {value} |"), value
+    assert found("| 旧決定（supersedes） | DEC-000 |")
+    assert found("- supersedes：D-12") and found("- supersedes：旧い保存の決め")
+    assert not found("- supersedes：なし")
+    assert found("| D-12 | 旧い保存 | CONFIRMED | SUPERSEDED |"), "1 文字の接頭の id"
+    assert found("- 申請の画面: D-12 の旧締め順を supersede する")
+    # 型の外の旧決定は 15 §6 で覆すと書く（§1 は「なし」のまま）
+    assert found("| DEC-000 旧い CSV 保存 | 強 | 1 | 覆す＝墓標へ |")
+    assert found("- 旧い CSV 保存の決め → 覆す（理由: 量が増えた）")
+    assert not found("| 決定（id・見出し）| 強さ | 段 | 扱い（直した／覆す＝墓標へ／関係なし）|"), "表の頭"
+    assert not found("| DEC-000 旧い CSV 保存 | 強 | 1 | 関係なし |")
 
 
 def test_台帳へ足す例は_引用符の在る行でも読める_JSON(monkeypatch, capsys):

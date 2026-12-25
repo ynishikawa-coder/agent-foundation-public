@@ -1,6 +1,6 @@
 {
   "kind": "template",
-  "template_version": "1.24",
+  "template_version": "1.25",
   "gate_version_min": "1.6",
   "files": {
     "00_プロジェクト概要・読み方.md": "8e5832f0477412e3e7fddea6625bae5eff31df1719ecee6db702f8ecb631c4ab",
@@ -23,7 +23,7 @@
     "17_要件トレーサビリティ表.md": "c89e5cd9157f33c540382376ece49d647e8fce4b97347827c0b28366dca776ab",
     "18_実装タスク.md": "3a5c0f820bbfe1bc412cdff64b50f7ae719bf34b8ce8f89c3515e085156a9aef",
     "_spec-check-config.schema.json": "ef4e0363d838e7a01fb5038f228d5c16122189ee2947d98931e04a1ca8cf121b",
-    "check_spec_doc.py": "a10edd78e415797032472d1ae1c2ccc90007d542f2e5b8843b3009c2e268b6f3",
+    "check_spec_doc.py": "ec78620abbbe308b866cb4e4c7978a22dd69e40519c1897a88ac91b6de9a9267",
     "gen_spec_case.py": "009d57abc7037b0577194ae033bfbdc03ffd5e95bce950bc49a5a467570948f4",
     "templates/Decision変更伝播表.md": "a482cbce5642c9e64da7448cbc81a3ef2781ddea4faaa9fb77067ee5dcda83c5",
     "templates/PoC_MVP_本番定義.md": "3720dfc8ef62e372f44c09357df9683077098cbfbc19afb6386e70267adbe181",
@@ -32,6 +32,6 @@
     "templates/設計書セルフレビュー_チェックリスト.md": "57aed30174b5f419673995ab2be46a222af08700da0ea4ee9522fe486d446efa",
     "型ルールブック.md": "bd6eb27b06f10eecd706a4288ea3c4f2db82a3c2e53f0b4b0afb4824ac8ec613"
   },
-  "manifest_hash": "bb557ea262bad6b698d6fc3788644666285656ddf93b29dbe6966f67a8b9046f",
-  "stamped_at": "2026-12-25T23:30:29"
+  "manifest_hash": "87196246d45ffd0cfc35cfa4dfd1975d61bba2be6445e7826c062606994ba7a9",
+  "stamped_at": "2026-12-25T23:47:05"
 }

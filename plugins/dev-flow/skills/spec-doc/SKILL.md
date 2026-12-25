@@ -70,7 +70,7 @@ P0 を順に埋める。**各 step で規律の"自己点検してね"を実行 
 4. **12 段階 / 13 受入**: PoC/MVP/本番を分け、各段階に受入条件（GWT）。
 5. **15 台帳**: 未確定（UNKNOWN/PROVISIONAL）を本文から分離。決定は索引の**状態3軸**（証拠・ライフサイクル・伝播）を 1 列ずつ分けて書く。
 6. **17 トレーサビリティ**（実装フェーズ入り前）: 全 Must 要件を横断接続。Must の空欄は「N/A: 理由」で埋める（黙って空けない）。
-7. **per-case 意味検査 config を author**（差し替えた旧決定が在る案件だけ。無ければ要らない）: 決定台帳から `_spec-check-config.json` を起こす（schema/例 = `<型>/_spec-check-config.schema.json`）。旧文言の言い換え群を `dead` 正規表現に。**gate が config を実行時 schema 検証する**（必須キー `key/正解/dead/note`・`dead` 非空・正規表現の妥当性・未知キー禁止＝壊れた config は exit 2）。**差し替えた旧決定が在る（`supersedes` の値が「なし」以外・軸B が `SUPERSEDED`）のに config が無いと --lock で BLOCK**（旧意味残存を機械検査していない）＝意味検査が本当に不要なら `findings` 空 + `_about` に理由の config を置いて明示する。
+7. **per-case 意味検査 config を author**（差し替えた旧決定が在る案件だけ。無ければ要らない）: 決定台帳から `_spec-check-config.json` を起こす（schema/例 = `<型>/_spec-check-config.schema.json`）。旧文言の言い換え群を `dead` 正規表現に。**gate が config を実行時 schema 検証する**（必須キー `key/正解/dead/note`・`dead` 非空・正規表現の妥当性・未知キー禁止＝壊れた config は exit 2）。**差し替えた旧決定が在る（`supersedes` の値が「なし」だけでない・軸B が `SUPERSEDED`・15 §6 の扱いが「覆す」）のに config が無いと --lock で BLOCK**（旧意味残存を機械検査していない）＝意味検査が本当に不要なら `findings` 空 + `_about` に理由の config を置いて明示する。
 
 8. **15 §6 決定照合**（seal の前・型の外の owner 決定との照合）: 表の `decision_match` に在ればその行を上から読んで従い（02 と 16 を連結して過去の決定と照合する口）、「ぶつかる」「Claude が読む」を 15 §6 に 1 行ずつ写し、各行に扱い（直した／覆す＝墓標へ／関係なし）を書く（表なら「扱い」の列）。覆すと決めた決定は、15 の台帳の `supersedes` に書き、旧決定を決定帳の墓標へ回す（古い道を残さず畳む＝核 §3。決定帳の置き場と書く口は表の `decision_match`）。**照合が済んでいなければ seal は止まる**（Step3 の入口 `seal.py`）: 扱いの無い行・§6 が無い／空・15 が無い。照合の口が無い repo では §6 に「未照合（照合の口なし）」と書けば知らせだけで通る。口が在るのに届かない時は「未照合」のままでは通らない＝届くまで封をしない（決められない食い違いはオーナーに聞く）。
 
