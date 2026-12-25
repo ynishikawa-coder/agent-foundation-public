@@ -113,11 +113,49 @@ def test_差し替えた旧決定は_値で見分ける(monkeypatch):
     assert not found("- supersedes：なし")
     assert found("| D-12 | 旧い保存 | CONFIRMED | SUPERSEDED |"), "1 文字の接頭の id"
     assert found("- 申請の画面: D-12 の旧締め順を supersede する")
-    # 型の外の旧決定は 15 §6 で覆すと書く（§1 は「なし」のまま）
-    assert found("| DEC-000 旧い CSV 保存 | 強 | 1 | 覆す＝墓標へ |")
-    assert found("- 旧い CSV 保存の決め → 覆す（理由: 量が増えた）")
-    assert not found("| 決定（id・見出し）| 強さ | 段 | 扱い（直した／覆す＝墓標へ／関係なし）|"), "表の頭"
-    assert not found("| DEC-000 旧い CSV 保存 | 強 | 1 | 関係なし |")
+    # 記号や番号の書き方が違っても値で読む
+    for line in ("1. supersedes：旧い保存の決め", "supersedes：旧い保存の決め", "- 旧決定（supersedes）：旧い保存の決め",
+                 "- ライフサイクル(軸B)：SUPERSEDED（後継 DEC-002）", "- D-12：SUPERSEDED"):
+        assert found(line), line
+    for line in ("- D-12 と矛盾しない。D-12 を supersede しない", "- 上流の決定 D-12 は supersedes の対象でない"):
+        assert not found(line), line
+
+
+def test_封が覆すと読む行は_検査も差し替えと読む(monkeypatch):
+    """§6 の読み方が封と検査で違うと、覆した決定が旧い意味の検査なしで封を通る。"""
+    checker = load_checker(monkeypatch)
+    monkeypatch.syspath_prepend(str(SKILL))
+    import seal
+    assert seal.rows_of is checker.rows_of and seal.section6 is checker.section6
+
+    def section(*rows):
+        return ["# 15", "## 6. 決定照合", *rows, "## 7. 次"]
+
+    def table(head, row):
+        return [head, "|" + "---|" * (head.count("|") - 1), row]
+
+    overturned = [
+        ["- DEC-000 旧い CSV 保存：覆す"], ["- DEC-000 旧い CSV 保存: 覆す＝墓標へ"], ["- DEC-000 旧い CSV 保存 -> 覆す"],
+        ["1. DEC-000 旧い CSV 保存 → 覆す"], ["1. DEC-000 旧い CSV 保存：覆す（理由: 量が増えた）"],
+        ["- DEC-000 旧い CSV 保存 → 覆す（理由: 画面 → 台帳へ移す）"], ["- 覆す"],
+        table("| 決定 | 扱い | 備考 |", "| DEC-000 旧い CSV 保存 | 覆す＝墓標へ | 量が増えた |"),
+        table("| 決定 | 強さ | 段 | 扱い（直した／覆す＝墓標へ／関係なし）|", "| 旧い CSV 保存 | 強 | 1 | 覆す |"),
+    ]
+    for rows in overturned:
+        lines = section(*rows)
+        looks = [look for _, _, look in seal.rows_of(seal.section6(lines))[0]]
+        assert looks and all(map(seal.settled, looks)), rows
+        assert checker.has_superseded_decision({"15_台帳.md": lines}), rows
+    for rows in (["- DEC-000 旧い CSV 保存：関係なし"], ["- 旧い保存を覆す案 → 関係なし"],
+                 table("| 決定 | 扱い | 備考 |", "| DEC-000 | 直した | 覆す案も在った |")):
+        assert checker.has_superseded_decision({"15_台帳.md": section(*rows)}) is None, rows
+
+
+def test_型そのままには_差し替えが無い(monkeypatch):
+    checker = load_checker(monkeypatch)
+    docs = {f.name: re.sub(r"〔[^〔〕]*〕", "なし", f.read_text(encoding="utf-8")).splitlines()
+            for f in TEMPLATE.glob("[0-9][0-9]_*.md")}
+    assert checker.has_superseded_decision(docs) is None
 
 
 def test_台帳へ足す例は_引用符の在る行でも読める_JSON(monkeypatch, capsys):
