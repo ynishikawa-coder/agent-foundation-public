@@ -7,7 +7,7 @@ check_spec_doc.py — 設計書の型 universal fail-close ゲート（規律→
       品質ゲート（Gate 0〜9）のうち機械化できるものを fail-close で強制する。
       チェックリスト（人が見る規律）を、非0終了する関門（機構）へ焼く。
 
-■ 設計（spec-doc-mechanization-design §4B・2層に割る）:
+■ 設計（2層に割る）:
    ┌ 型-universal checks（全案件共通・型が同梱＝本ファイル）
    │   U1 禁止語ゼロ            (Gate1/3)  … 測れない言葉が現行本文に無い
    │   U2 スナップショット語ゼロ (Gate9)    … 「未作成/作成中/並行改訂中…」が現行記述に無い
@@ -20,9 +20,9 @@ check_spec_doc.py — 設計書の型 universal fail-close ゲート（規律→
    │   U9 決定照合の記入 (--lock・警告だけ) … 15 §6 が在って空なら WARN（止めない）
    └ 案件-specific semantic checks（案件ごとに author＝per-case config）
        findings.dead 正規表現で「旧決定の言い換え残存」を炙り出す
-       （公共工事 _残存意味サーチ.py の FINDINGS を汎用化・案件が config で持つ）
+       （案件が config で持つ）
 
-■ fail-close（公共工事 v2 の実証を継承・非0終了しないならゲートでない）:
+■ fail-close（非0終了しないならゲートでない）:
    ① 対象0件（NN_*.md が無い）              → 非0終了(2)
    ② config が壊れている / schema 不整合      → 非0終了(2)
    ②b 対象文書が読めない（権限/文字コード/I-O）→ 非0終了(2)  ★握り潰さない（MAJ-06 根治）
@@ -37,7 +37,7 @@ check_spec_doc.py — 設計書の型 universal fail-close ゲート（規律→
    ⑥b (--lock) supersedes 有・findings 空 config に _about waiver 無し → BLOCK  ★MAJ-09 根治
       （旧: 空 config `{"findings":[]}` を置くだけで意味検査を silent 迂回）
    ⑥c (--lock) hearing manifest の requirements_ref が実在しない架空 path → BLOCK  ★MAJ-10 根治
-      （旧: 非空 string ならファイル不在でも PASS。解決順=絶対/target 相対/project-root 相対）
+      （旧: 非空 string ならファイル不在でも PASS。解決順=絶対/target 相対/案件の在る repo 相対）
 
 ■ 証跡台帳（cry-wolf 回避・自己申告を機械照合可能な証跡へ転換）:
    `_spec-check-台帳.json` = { "triaged": [
@@ -1388,9 +1388,9 @@ def validate_manifest(target):
             print("  ✗BLOCK hearing.requirements_ref（要件カードの参照）が空")
             block += 1
         elif not _resolve_ref_exists(target, ref):
-            # MAJ-10: 非空でも架空 path なら出自が捏造＝BLOCK（絶対/target 相対/project-root 相対で解決）
+            # MAJ-10: 非空でも架空 path なら出自が捏造＝BLOCK（絶対/target 相対/案件の在る repo 相対で解決）
             print(f"  ✗BLOCK hearing.requirements_ref が指すファイルが実在しない: {ref!r}"
-                  f"（架空の出自。絶対 path / 案件dir 相対 / project-root 相対のいずれかで実在させよ）")
+                  f"（架空の出自。絶対 path / 案件dir 相対 / 案件の在る repo 相対のいずれかで実在させよ）")
             block += 1
         if not (isinstance(h.get("version_or_hash"), str) and h.get("version_or_hash").strip()):
             print("  ✗BLOCK hearing.version_or_hash（要件カードの版/hash）が空")

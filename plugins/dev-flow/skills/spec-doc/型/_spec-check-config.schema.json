@@ -5,7 +5,7 @@
     "案件ごとの『旧決定の言い換え残存』を機械で炙り出すための per-case config。",
     "型-universal checks（禁止語/スナップショット語/非正規状態語/トレーサビリティ/伝播/P0核）は",
     "check_spec_doc.py が同梱で持つ＝ここには書かない。ここに書くのは案件固有の意味矛盾だけ。",
-    "= 公共工事 _残存意味サーチ.py の FINDINGS を汎用化したもの（案件が持つ semantic 層・§4B）。",
+    "= 旧決定の言い換え残存を炙り出す正規表現の並び（案件が持つ semantic 層）。",
     "配置: 案件の 設計書/_spec-check-config.json（任意。無い案件は universal だけ走る）。",
     "証跡台帳: 設計書/_spec-check-台帳.json（dead ヒットの classify 結果＝ALLOW/BLOCK を記録）。",
     "本ファイルは schema＋記入例。/spec-doc の guided authoring が案件の決定台帳から findings を起こす。"

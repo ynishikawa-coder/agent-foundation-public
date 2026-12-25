@@ -27,6 +27,14 @@ def new_case(tmp_path):
     return repo, case
 
 
+def fill_section6(case):
+    """型の 15 番はそのまま使い、§6 の表に済みの行を 1 つだけ足す。"""
+    ledger = next(case.glob("15_*.md"))
+    text = ledger.read_text(encoding="utf-8")
+    at = text.index("|---|---|---|---|", text.index("## 6. 決定照合")) + len("|---|---|---|---|")
+    ledger.write_text(text[:at] + "\n| 作り物の決定 A | 強 | 1 | 関係なし |" + text[at:], encoding="utf-8")
+
+
 def test_同梱の型はそのまま検査を通る(tmp_path):
     r = run(TEMPLATE / "check_spec_doc.py", TEMPLATE, cwd=tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -34,12 +42,12 @@ def test_同梱の型はそのまま検査を通る(tmp_path):
 
 def test_値の表が無い_repo_でも同梱の検査が呼ばれ_埋めていない案件は止まる(tmp_path):
     repo, case = new_case(tmp_path)
-    ledger = next(case.glob("15_*.md"))
-    ledger.write_text("# 15 台帳\n\n## §6 決定照合\n\n- 作り物の決定 A: 関係なし\n", encoding="utf-8")
+    fill_section6(case)
     r = run(SKILL / "seal.py", case, cwd=repo)
     out = r.stdout + r.stderr
     assert r.returncode == 1, out
-    assert "まず構造を疑う" in out, "同梱の検査まで届いていない"
+    assert "決定照合 緑" in out, "型の 15 番をそのまま使い §6 だけ埋めた案件が照合を通らない"
+    assert "✗BLOCK" in out, "同梱の検査まで届いていない"
 
 
 def test_要件の_path_は案件の在る_repo_から解ける(tmp_path, monkeypatch):
