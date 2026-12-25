@@ -277,17 +277,40 @@ def _git_at(tok):
     return None
 
 
+def _env_drops_home(args):
+    """env の後ろの語が HOME を消すか（-i・-u HOME・束ねた旗・縮めた旗）。env の旗は、旗でも代入でもない最初の語まで。"""
+    it = iter(args)
+    for t in it:
+        if t == "-":
+            return True
+        if t.startswith("--"):
+            name, eq, value = t.partition("=")
+            if name.startswith("--i"):
+                return True
+            if name.startswith(("--un", "--c", "--a")):
+                value = value if eq else next(it, "")
+                if name.startswith("--un") and value == "HOME":
+                    return True
+        elif t.startswith("-"):
+            m = re.match(r"^-([^uCaS]*)([uCaS]?)(.*)$", t, re.S)
+            if "i" in m.group(1):
+                return True
+            if m.group(2) in ("u", "C", "a"):
+                value = m.group(3) or next(it, "")
+                if m.group(2) == "u" and value == "HOME":
+                    return True
+        elif not re.match(r"^\w+=", t):
+            return False
+    return False
+
+
 def _env_changes(tok):
     """その段が変える環境変数の (NAME の並び, その段の外か中の git に効くか)。env -u・env -i・unset で消す HOME も数える。
     効かないと言うのは、頭が代入か env で、git も shell も居ない普通の命令だけに付く時だけ。ほかは効く側へ倒す。"""
     at = _git_at(tok)
     front = tok if at is None else tok[:at]
     out = [m.group(1) for m in (re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=", t) for t in front) if m]
-    for i, t in enumerate(front):
-        if "env" in (os.path.basename(x) for x in front[:i]) and (
-                re.match(r"^(-|-[a-z0]*i[a-z0]*|--i\S*|-uHOME|--un\w*=HOME)$", t)      # 束ねた旗・縮めた旗も
-                or re.match(r"^(-[a-z0]*u|--un\w*)$", t) and front[i + 1:i + 2] == ["HOME"]):
-            out.append("HOME")
+    out += ["HOME" for i, t in enumerate(front) if os.path.basename(t) == "env" and _env_drops_home(front[i + 1:])]
     if "unset" in front:
         out += [t for t in front if t in ("HOME", "XDG_CONFIG_HOME")]
     plain = [t for t in front if os.path.basename(t) != "env" and not t.startswith("-") and not re.match(r"^\w+=", t)]

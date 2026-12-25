@@ -229,11 +229,12 @@ def split_cmd(cmd):
     return _scan(cmd)
 
 
-# 前置きの命令と、次の語を値に取るその命令の旗。同じ字でも命令で意味が違う（timeout -s は値を取り caffeinate -s は取らない）
+# 前置きの命令と、次の語を値に取るその命令の旗。同じ字でも命令で意味が違う（timeout -s は値を取り caffeinate -s は取らない）。
+# 値を = でしか取らない旗（xargs --replace[=R]）は入れない＝入れると後ろの命令の頭を値と読む
 WRAPPERS = {
-    "env": "-u|-C|--unset|--chdir", "timeout": "-s|-k|--signal|--kill-after", "exec": "-a", "nice": "-n|--adjustment",
+    "env": "-[i0v]*[uCa]|--unset|--chdir|--argv0", "timeout": "-s|-k|--signal|--kill-after", "exec": "-a", "nice": "-n|--adjustment",
     "ionice": "-c|-n|--class|--classdata", "stdbuf": "-i|-o|-e|--input|--output|--error", "caffeinate": "-t|-w",
-    "xargs": "-I|-a|-s|-n|-P|-L|-d|-E|--arg-file|--max-args|--max-procs|--max-chars|--delimiter|--replace",
+    "xargs": "-I|-a|-s|-n|-P|-L|-d|-E|--arg-file|--max-args|--max-procs|--max-chars|--delimiter",
     "time": "-o|-f|--output|--format", "command": "", "nohup": "", "builtin": "",
 }
 WRAPPED = re.compile(r"^(?:\S*/)?(?:%s)\s+" % "|".join(
@@ -262,8 +263,11 @@ def segments(cmd, depth=0):
         except ValueError:
             tok = []
         if depth < 3 and tok and os.path.basename(tok[0]) in SHELLS:
-            at = next((i for i, t in enumerate(tok[:-1]) if re.match(r"^-[A-Za-z]*c$", t)), None)   # -lc も -c
-            inner = tok[at + 1] if at else (" ".join(tok[1:]) if tok[0] == "eval" else "")
+            if tok[0] == "eval":
+                inner = " ".join(tok[1:])
+            else:                       # -lc・-cx も -c。中身はその後ろの、旗でない最初の語
+                at = next((i for i, t in enumerate(tok) if re.match(r"^-[A-Za-z]*c[A-Za-z]*$", t)), len(tok))
+                inner = next((t for t in tok[at + 1:] if not re.match(r"^[-+]\w*$", t)), "")
             out += segments(inner, depth + 1)
     return out
 
