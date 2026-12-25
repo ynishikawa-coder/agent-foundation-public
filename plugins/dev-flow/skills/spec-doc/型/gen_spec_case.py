@@ -135,7 +135,8 @@ def main():
     print(f"   - コピー: NN_*.md {len(adopted)} 件 + templates/（checker/ルールブック/型marker は非同梱＝canonical 参照）")
     print(f"   - 出自: 型 v{tpl_marker.get('template_version')}（{INSTANCE_MARKER} に凍結）")
     print(f"   次: 〔〕を全置換 + {INSTANCE_MARKER} の case 名を実案件名へ + 出自 manifest {'(_spec-input.json)'} を author")
-    print(f"       → seal: python3 {os.path.join(tpl_dir, 'check_spec_doc.py')} {case_dir} --lock")
+    print(f"       → 途中の検査: python3 {os.path.join(tpl_dir, 'check_spec_doc.py')} {case_dir}")
+    print(f"       → 封: skill spec-doc の seal.py に {case_dir} を渡す（check_spec_doc.py --lock を直に呼ばない）")
     return 0
 
 

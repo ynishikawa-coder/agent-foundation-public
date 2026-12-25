@@ -4,6 +4,8 @@
 課題: 型が 1 つの使う側の repo にだけ在り、付けない窓では設計書を起こせず封もできなかった。
 原因: skill が型を持たず、型の検査がその repo の道具と置き場を直に読んでいた。
 """
+import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -58,3 +60,55 @@ def test_要件の_path_は案件の在る_repo_から解ける(tmp_path, monkey
     (repo / "docs" / "要件.md").write_text("作り物", encoding="utf-8")
     assert check_spec_doc._resolve_ref_exists(str(case), "docs/要件.md")
     assert not check_spec_doc._resolve_ref_exists(str(case), "docs/無い.md")
+
+
+def load_checker(monkeypatch):
+    monkeypatch.syspath_prepend(str(TEMPLATE))
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    import check_spec_doc
+    return check_spec_doc
+
+
+def test_欄を埋めた後に残る文は_型の側の言葉で止まらない(tmp_path, monkeypatch):
+    """型にもとから在る文が検査に当たると、どの案件も同じ所で止まる。"""
+    checker = load_checker(monkeypatch)
+    repo, case = new_case(tmp_path)
+    for f in case.glob("[0-9][0-9]_*.md"):
+        lines = f.read_text(encoding="utf-8").splitlines()
+        for no, line in enumerate(lines, 1):
+            following = lines[no] if no < len(lines) else ""
+            if line.startswith("|") and re.match(r"^\|[\s|:-]+\|$", following):
+                assert "〔" not in line, f"{f.name}:{no} 表の見出しに未記入の括弧"
+        # 作業の状態の値は型が決めた語なので、括弧だけ外して残す
+        filled = re.sub(r"〔(着手前)〕", r"\1", "\n".join(lines))
+        filled = re.sub(r"〔[^〔〕]*〕", "作り物", filled)
+        assert "〔" not in filled, f.name
+        for word in checker.禁止語 + checker.スナップショット語 + checker.非正規状態語:
+            assert word not in filled, f"{f.name} に {word}"
+    # 括弧の説明に括弧そのものを使うと、埋めた後も未記入と数えられる
+    assert not [f.name for f in case.glob("[0-9][0-9]_*.md") if "〔〕" in f.read_text(encoding="utf-8")]
+
+
+def test_差し替えた旧決定は_値で見分ける(monkeypatch):
+    checker = load_checker(monkeypatch)
+
+    def found(*lines):
+        return checker.has_superseded_decision({"15": list(lines)})
+
+    label = "| supersedes（廃止した旧決定ID・軸B=SUPERSEDED の後継指定）"
+    for value in ("なし", "`なし`", "なし（新規の案件）", "N/A: 新規", "—", ""):
+        assert not found(f"{label}| {value} |"), value
+    assert not found("> §1 の DEC と supersedes は**この設計書の中**の決定しか見ない。")
+    assert not found("| 軸B ライフサイクル | `SUPERSEDED` | 別決定へ置換済（後継 DEC を指す・終端）| 対象外 |"), "語の説明の行"
+    assert found(f"{label}| DEC-001 |")
+    assert found(f"{label}| 旧い保存の決め |"), "読めない値は在る側へ倒す"
+    assert found("| DEC-001 | 旧い決め | CONFIRMED | SUPERSEDED | 反映済 | Allowed |")
+    assert found("- DEC-002 supersedes DEC-001")
+
+
+def test_台帳へ足す例は_引用符の在る行でも読める_JSON(monkeypatch, capsys):
+    checker = load_checker(monkeypatch)
+    checker.scan_pattern("作り物の検査", "語", ["当たり"], "", {"18_作り物.md": ['> "当たり" の行']},
+                         ["18_作り物.md"], [], set(), False)
+    line = next(ln for ln in capsys.readouterr().out.splitlines() if "追記(例)" in ln)
+    assert json.loads(line[line.index("{"):])["match"] == '> "当たり" の行'

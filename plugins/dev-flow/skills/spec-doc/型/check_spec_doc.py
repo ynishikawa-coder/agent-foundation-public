@@ -382,10 +382,9 @@ def scan_pattern(check, label, patterns, note, doc_lines, docs, triaged, consume
             t = triage_for(triaged, check, doc, line, consumed)
             if t is None:
                 print(f"  ✗BLOCK 証跡欠落 [{base}:{i}] {snippet}")
-                print(f"         → 台帳へ追記(例): "
-                      f'{{"check":"{check}","doc":"{base}",'
-                      f'"match":"{line.strip()[:30]}",'
-                      f'"verdict":"ALLOW|BLOCK","reason":"…","by":"…","date":"YYYY-MM-DD"}}')
+                example = {"check": check, "doc": base, "match": line.strip()[:30],
+                           "verdict": "ALLOW|BLOCK", "reason": "…", "by": "…", "date": "YYYY-MM-DD"}
+                print("         → 台帳へ追記(例): " + json.dumps(example, ensure_ascii=False))
                 blocking += 1
             elif t.get("verdict") == "ALLOW":
                 consumed.add(id(t))
@@ -1221,6 +1220,9 @@ def check_decision_match_section(doc_lines, docs):
         t = ln.strip()
         if t.startswith("#"):
             break
+        if re.match(r"^[-*]\s*未照合", t):
+            print("  ℹ 未照合と明記されている（照合の口が在る repo なら封の入口 seal.py が止める）")
+            return 0
         if t.startswith("|") and not re.match(r"^\|[\s|:-]*\|$", t):
             cells = [c.strip() for c in t.strip("|").split("|")]
             if cells and cells[0] and not cells[0].startswith("決定（id"):
@@ -1330,16 +1332,34 @@ def validate_config(config_data):
     return errs
 
 
+_NO_SUPERSEDES_RE = re.compile(r"^[`*\s]*(なし|無し|N/A|-|—|–)?[`*\s]*([（(:：].*)?$", re.I)
+
+
+def has_superseded_decision(doc_lines):
+    """旧決定の差し替えが在るか。項目の名や説明文に語が在るだけでは立てない。
+    立てるのは ①`supersedes` の行の値が「なし」以外（読めない値も在る側へ倒す）
+    ②決定などの id が在る表の行の、どれかの欄が SUPERSEDED そのもの（語の説明の行は数えない） ③地の文が supersedes と決定の id を並べている。"""
+    for lines in doc_lines.values():
+        for line in lines:
+            t = line.strip()
+            if t.startswith("|"):
+                cells = [c.strip() for c in t.strip("|").split("|")]
+                if (any(c.strip("`* ") == "SUPERSEDED" for c in cells)
+                        and re.search(r"[A-Z]{2,}-\w*\d", t)):
+                    return True
+                if (cells[0].strip("`* ").startswith("supersedes")
+                        and not _NO_SUPERSEDES_RE.match(cells[1] if len(cells) > 1 else "")):
+                    return True
+            elif "supersedes" in t and re.search(r"DEC-\w*\d", t):
+                return True
+    return False
+
+
 def check_supersedes_config(doc_lines, config_has, config_findings, config_data):
     """U8b（--lock・MAJ-05 + MAJ-09 硬化）：15 台帳に supersedes（旧決定差し替え）が在るのに
     per-case config が無い or 空 config で意味検査を silent 迂回している → BLOCK。
     意味検査が不要なら findings 空 + 非空 _about（理由）を明示する（黙った空迂回は塞ぐ）。"""
-    has_supersedes = any(
-        "supersedes" in line
-        for lines in doc_lines.values()
-        for line in lines
-    )
-    if not has_supersedes:
+    if not has_superseded_decision(doc_lines):
         return 0
     print(f"\n{'='*70}\n■ U8b_supersedes意味検査  [--lock]\n"
           f"  注: 旧決定の差し替え(supersedes)が在る＝旧意味残存を per-case config で機械検査せよ\n{'-'*70}")
