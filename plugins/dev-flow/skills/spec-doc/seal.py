@@ -18,14 +18,14 @@
     口が無い repo では通して知らせるだけ（照らしようが無い）。
   - 扱いの無い行（「ぶつかる」のまま・未定・空）は止める。15 が無い・§6 が無い・§6 に行が 1 つも無い時も止める。
 止まらなければ、型の gate（<型>/check_spec_doc.py <設計書dir> --lock）を直に呼んで、その終わりの値をそのまま返す
-（gate の中身は写さない）。型が無い repo では gate を呼べない＝LOCK しない（exit 3）。
+（gate の中身は写さない）。<型> は同じ dir の `型/`。template_dir が在ればそちらで、そこに gate が無ければ LOCK しない（exit 3）。
 
 値の表: config/skill-values.json の `dev-flow.spec-doc`（在る時だけ。探し方と鍵の一覧は plugin の lib/skill_values.py
   ＝土台の skill-values/ の正本。知らない鍵・畳んだ鍵・型の違う値は名指しして止める＝黙って既定で動かない）。
-  template_dir（型の置き場）・decision_match（照合の口の行の並び。在れば「未照合」で止める）・
+  template_dir（repo 固有の型の置き場。無ければ同梱の `型/`）・decision_match（照合の口の行の並び。在れば「未照合」で止める）・
   decision_match_allow（誤って止まる行に当てる正規表現の並び。当たる行は済みとみなす。PR とレビューを通る）
 
-exit: 0=照合が済み gate も緑／1=照合で止めた（gate を呼んでいない）か入力の不正／3=照合は済んだが型が無く LOCK しない／
+exit: 0=照合が済み gate も緑／1=照合で止めた（gate を呼んでいない）か入力の不正／3=照合は済んだが template_dir の所に gate が無く LOCK しない／
       それ以外=gate の終わりの値。
 """
 from __future__ import annotations
@@ -41,6 +41,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "lib"))
 import skill_values  # noqa: E402  値の表の 1 本の口（plugin の lib/＝土台の skill-values/ への symlink）
 
+BUNDLED = Path(__file__).resolve().parent / "型"   # 同梱の型
 UNMATCHED = "未照合"
 _HEAD = re.compile(r"^(#{1,6})\s*(.*?)\s*#*\s*$")
 _SEC6 = re.compile(r"(?:§\s*6(?!\d)|^6[.．](?!\d)|決定照合)")
@@ -220,13 +221,12 @@ def main(argv=None) -> int:
         if a.match_only:
             return 0
         tdir = values.get("template_dir")
-        base = Path(tdir).expanduser() if tdir else None
-        if base is not None and not base.is_absolute() and root is not None:
+        base = Path(tdir).expanduser() if tdir else BUNDLED
+        if not base.is_absolute() and root is not None:
             base = root / base   # 型の置き場は repo の根からの相対で書いてよい
-        gate = base / "check_spec_doc.py" if base is not None else None
-        if gate is None or not gate.is_file():
-            why = "値の表に template_dir が無い" if not tdir else f"gate が無い: {gate}"
-            print(f"seal: 型が無い（{why}）＝gate 未通過（型なし）。LOCK しない・状態は Draft のまま")
+        gate = base / "check_spec_doc.py"
+        if not gate.is_file():
+            print(f"seal: 型が無い（gate が無い: {gate}）＝gate 未通過（型なし）。LOCK しない・状態は Draft のまま")
             return 3
         return subprocess.run([sys.executable, str(gate), str(spec), "--lock"]).returncode
     except Abort as e:

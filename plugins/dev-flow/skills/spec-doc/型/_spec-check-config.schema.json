@@ -1,0 +1,89 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "設計書の型 per-case 意味検査 config",
+  "_about": [
+    "案件ごとの『旧決定の言い換え残存』を機械で炙り出すための per-case config。",
+    "型-universal checks（禁止語/スナップショット語/非正規状態語/トレーサビリティ/伝播/P0核）は",
+    "check_spec_doc.py が同梱で持つ＝ここには書かない。ここに書くのは案件固有の意味矛盾だけ。",
+    "= 公共工事 _残存意味サーチ.py の FINDINGS を汎用化したもの（案件が持つ semantic 層・§4B）。",
+    "配置: 案件の 設計書/_spec-check-config.json（任意。無い案件は universal だけ走る）。",
+    "証跡台帳: 設計書/_spec-check-台帳.json（dead ヒットの classify 結果＝ALLOW/BLOCK を記録）。",
+    "本ファイルは schema＋記入例。/spec-doc の guided authoring が案件の決定台帳から findings を起こす。"
+  ],
+  "type": "object",
+  "required": ["findings"],
+  "properties": {
+    "_about": {
+      "description": "この config が何の案件用か・いつ author したかの自由記述メモ",
+      "type": "string"
+    },
+    "findings": {
+      "type": "array",
+      "description": "案件固有の意味検査（旧決定の言い換え残存を炙り出す dead 正規表現群）",
+      "items": {
+        "type": "object",
+        "required": ["key", "正解", "dead", "note"],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "検査キー（例 F1_旧保存方式）。前方一致で --key 指定できる。台帳の check 列と一致させる",
+            "pattern": "^F[0-9]+[_A-Za-z0-9ぁ-んァ-ヶ一-龠]*$"
+          },
+          "正解": {
+            "type": "string",
+            "description": "現行の確定仕様を1行で（どの決定IDで確定したか）。何が DEAD かの判定基準になる"
+          },
+          "dead": {
+            "type": "array",
+            "description": "消えるべき旧意味の言い換え群（Python re の正規表現）。行にマッチしたら候補として炙り出す",
+            "items": { "type": "string" },
+            "minItems": 1
+          },
+          "note": {
+            "type": "string",
+            "description": "人が文脈 classify する時の指針（何が LIVE=残ってよい／何が真 DEAD か）。例『更新ログの経緯記述は ALLOW／現行仕様として述べていれば BLOCK』"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "_example": {
+    "_about": "○○案件 の per-case 意味検査。2026-07-18 決定台帳 DEC-12/DEC-05 から author。",
+    "findings": [
+      {
+        "key": "F1_旧保存方式",
+        "正解": "保存は Supabase への一方向同期が真実源（DEC-12・2026-07-18 CONFIRMED）。",
+        "dead": [
+          "旧基盤.{0,10}(真実源|正本|master)",
+          "(旧DB|レガシー).{0,8}(が正|を正本)"
+        ],
+        "note": "更新ログ／経緯メモの旧表現引用は ALLOW（残存でなく訂正の記録）。現行仕様として『旧基盤 が真実源』と述べていれば真 DEAD＝BLOCK（伝播で潰す）。"
+      },
+      {
+        "key": "F2_入力主経路",
+        "正解": "入力の主経路は PDF 投入（DEC-05）。貼付は稀な補助のみ。",
+        "dead": [
+          "(一覧|公告).{0,6}を?貼る?と",
+          "貼付.{0,4}(が主|を主)"
+        ],
+        "note": "貼付＝主/入口 の記述のみ DEAD。貼付＝稀な補助/fallback は LIVE（ALLOW）。"
+      }
+    ],
+    "_ledger_example": {
+      "_file": "_spec-check-台帳.json",
+      "triaged": [
+        {
+          "check": "F1_旧保存方式",
+          "doc": "02_業務要件.md",
+          "match": "旧『旧基盤 が真実源』→",
+          "verdict": "ALLOW",
+          "reason": "v0.3 更新ログの是正記述。旧表現の引用＝経緯であり残存でない。",
+          "by": "<書いた人か窓>",
+          "date": "2026-07-18"
+        }
+      ]
+    }
+  }
+}
