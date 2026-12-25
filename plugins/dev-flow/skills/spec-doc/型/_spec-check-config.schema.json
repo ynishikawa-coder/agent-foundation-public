@@ -26,7 +26,7 @@
         "properties": {
           "key": {
             "type": "string",
-            "description": "検査キー（例 F1_旧保存方式）。前方一致で --key 指定できる。台帳の check 列と一致させる",
+            "description": "検査キー（例 F1_旧承認方式）。前方一致で --key 指定できる。台帳の check 列と一致させる",
             "pattern": "^F[0-9]+[_A-Za-z0-9ぁ-んァ-ヶ一-龠]*$"
           },
           "正解": {
