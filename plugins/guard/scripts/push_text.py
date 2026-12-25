@@ -7,9 +7,10 @@ AF_PUSH_GUARD_BUNDLE_ENV は「顧客の語の束（pct1.…）を持つ環境�
   start（SessionStart）… git の pre-push の hook を置き、全体の core.hooksPath を向ける（repo の .git/hooks は中継で呼び継ぐ）。
   pre（PreToolUse）   … hook を通らない打ち方（--no-verify・core.hooksPath の付け替え・send-pack など）と、MCP で file を
                         直に書く道具の中身（git を通らない）を見る。
-  --git-pre-push      … git が呼ぶ本体。送る commit の足した行・commit の説明・file の名・枝の名を照らす。
+  --git-pre-push      … git が呼ぶ本体。送る commit の足した行・commit と注釈つき tag の説明・file の名・枝の名を照らす。
 照らす部品（秘密の形・語の照らし）の正本は public-guard/guard.py。ここに形を写さない。照らせない時は通さず止める。
-見えない物: hook を外す打ち方を変数・script の中に隠した形、注釈つき tag の説明。手元の path への push は照らさない（外へ出ない）。
+見えない物: hook を外す打ち方を変数・script・前からの alias の中に隠した形、UTF-8 でない file の中の語、commit の作者の名。
+手元の path への push は照らさない（外へ出ない）。
 """
 from __future__ import annotations
 
@@ -65,10 +66,15 @@ def on():
 
 
 def _git(repo, *args, timeout=100):
+    # 中身の見え方を変える設定（最初の commit を出さない・説明の字の符号・置き換えた object）は、その窓の設定に任せない
+    cmd = ["git", "--no-replace-objects", "-C", repo, "-c", "core.quotePath=false", "-c", "log.showRoot=true",
+           "-c", "i18n.logOutputEncoding=UTF-8", *args]
     try:
-        r = subprocess.run(["git", "-C", repo, "-c", "core.quotePath=false", *args], capture_output=True, text=True, errors="replace", timeout=timeout)
+        r = subprocess.run(cmd, capture_output=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as e:
         raise Unreadable("git %s が走りきらない（%s）" % (args[0], type(e).__name__))
+    # text=True は単独の CR を改行に変え、その後ろの字が「足した行」に見えなくなる。bytes から自分で読む
+    r.stdout = r.stdout.decode("utf-8", "replace")
     return r
 
 
@@ -118,14 +124,48 @@ def _unread(why):
     return "[guard] push の前の照らしができない（%s）。秘密・顧客の語が無いと言えないので止める。直してから送る。" % why
 
 
+def _tag_texts(repo, tips):
+    """注釈つき tag の説明の [(在り処, 行)]。剥がした先が commit でない物（log に出ない）は照らせないので止める。"""
+    out = []
+    for sha in tips:
+        while True:
+            kind = _git(repo, "cat-file", "-t", sha)
+            if kind.returncode == 0 and kind.stdout.strip() == "commit":
+                break
+            if kind.returncode != 0 or kind.stdout.strip() != "tag":
+                raise Unreadable("送る ref が commit を指していないか、読めない")
+            body = _git(repo, "cat-file", "tag", sha)
+            head, _, text = body.stdout.partition("\n\n")
+            m = re.match(r"object ([0-9a-f]+)\n", head + "\n")
+            if body.returncode != 0 or not m:
+                raise Unreadable("tag の中身を読めない")
+            out.append(("tag の説明", list(enumerate(text.split("\n"), 1))))
+            sha = m.group(1)
+    return out
+
+
+def _remote_name(repo, remote, url):
+    """URL で打った push は remote の名の所に URL が来る。同じ URL の remote が在ればその名（無ければ歴史の全部を照らす）。"""
+    names = _git(repo, "remote").stdout.split("\n")
+    if remote in names:
+        return remote
+    for name in filter(None, names):
+        for more in ((), ("--push",)):
+            if url in _git(repo, "remote", "get-url", "--all", *more, name).stdout.split("\n"):
+                return name
+    return remote
+
+
 def added(repo, tips, remote):
-    """まだ remote に無い commit の [(path, [(行番号, 足した行)])] と commit の説明。"""
+    """まだ remote に無い commit の [(path, [(行番号, 足した行)])] と commit・tag の説明。"""
+    tags = _tag_texts(repo, tips)
     rng = [*tips, "--not", "--remotes=" + remote]
-    # --text: NUL を含む file も行で出す。-m: merge commit で足した行も出す
-    log = _git(repo, "log", "-p", "--text", "-m", "--no-color", "--no-ext-diff", "--no-textconv", "--format=", "-U0", *rng)
+    # --text: NUL を含む file も行で出す。--diff-merges=separate: merge commit で足した行も出す（-m は設定で消える）
+    log = _git(repo, "log", "-p", "--text", "--diff-merges=separate", "--no-relative", "--no-color", "--no-ext-diff",
+               "--no-textconv", "--format=", "-U0", *rng)
     msg = _git(repo, "log", "--format=%B", *rng)
     # 名は別に取る（空の file・中身の変わらない改名は、差分の行に名が出ない）。消した file の名は送る物でないので外す
-    name = _git(repo, "log", "--name-only", "-z", "-m", "--diff-filter=d", "--format=", *rng)
+    name = _git(repo, "log", "--name-only", "-z", "--diff-merges=separate", "--no-relative", "--diff-filter=d", "--format=", *rng)
     for r in (log, msg, name):
         if r.returncode != 0:
             raise Unreadable("送る中身を読む git log が落ちた（exit %d）" % r.returncode)
@@ -143,7 +183,7 @@ def added(repo, tips, remote):
         elif not head and ln.startswith("+"):
             files.setdefault(path, []).append((n, ln[1:]))
             n += 1
-    return list(files.items()) + [("commit の説明", list(enumerate(msg.stdout.split("\n"), 1)))]
+    return list(files.items()) + tags + [("commit の説明", list(enumerate(msg.stdout.split("\n"), 1)))]
 
 
 def git_pre_push(argv, stdin):
@@ -168,7 +208,8 @@ def git_pre_push(argv, stdin):
         names.append((1, part[2]))
     if not tips:
         return ""
-    found = scan(added(os.getcwd(), tips, remote) + [("送り先の枝の名", names)])
+    repo = os.getcwd()
+    found = scan(added(repo, tips, _remote_name(repo, remote, url)) + [("送り先の枝の名", names)])
     return _report(found) if found else ""
 
 
@@ -219,27 +260,64 @@ def install(data, vals):
 
 # ── hook を通らない打ち方 ──
 SKIP_VERIFY = re.compile(r"^--no-v(e(r(i(f(y)?)?)?)?)?$")
-CONFIG_READ = {"--get", "--get-all", "--get-regexp", "-l", "--list", "get", "list"}
+CONFIG_READ = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "-l", "--list"}
+CONFIG_WRITE = {"--unset", "--unset-all", "--add", "--replace-all"}
+CONFIG_ARG = {"-f", "--file", "--blob", "-t", "--type", "--default", "--comment", "--value", "--url"}
 PREFIX = ("env", "export", "command", "exec", "nohup", "time", "!", "declare", "sudo")
+SHELLS = ("bash", "sh", "zsh", "dash", "ksh", "eval")
+NO_HOOK = ("send-pack", "http-push")
 
 
-def _assigns(tok):
-    """命令の頭に付く NAME=値 の NAME の並び（env・export の後も）。"""
-    out = []
-    for t in tok:
+def _git_at(tok):
+    """git（git-push のような直の名も）の語の位置か None。"""
+    for i, t in enumerate(tok):
+        if os.path.basename(t.lstrip("\\")) in ("git", "git-push", "git-config", *("git-" + n for n in NO_HOOK)):
+            return i
+    return None
+
+
+def _env_changes(tok):
+    """その段が変える環境変数の (NAME の並び, 後ろの git にも効くか)。env -u・env -i で消す HOME も変える側に数える。"""
+    at = _git_at(tok)
+    out, head = [], ""
+    for i, t in enumerate(tok if at is None else tok[:at]):
         m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=", t)
         if m:
             out.append(m.group(1))
-        elif t not in PREFIX and not t.startswith("-"):
+        elif t.startswith("-") or t in PREFIX:
+            if tok[0] != "sudo" and "env" in tok[:i] and (t in ("-i", "-", "--ignore-environment")
+                                   or t in ("-uHOME", "--unset=HOME") or (t in ("-u", "--unset") and tok[i + 1:i + 2] == ["HOME"])):
+                out.append("HOME")
+        elif at is None and not (i and tok[i - 1] in ("-u", "--unset", "-C", "--chdir")):
+            head = os.path.basename(t)
             break
-    return out
+    if head == "unset":
+        return [t for t in tok[1:] if t in ("HOME", "XDG_CONFIG_HOME")], True
+    return out, at is not None or not head or head in SHELLS
+
+
+def _config_writes(args):
+    """git config の引数が、値を書く・消す形か。"""
+    pos, skip = [], False
+    for a in args:
+        if skip:
+            skip = False
+        elif a in CONFIG_ARG:
+            skip = True
+        elif not a.startswith("-"):
+            pos.append(a)
+    if CONFIG_READ & set(args) or pos[:1] in (["get"], ["list"]):
+        return False
+    return bool(CONFIG_WRITE & set(args)) or len(pos) > 1
 
 
 def _git_sub(tok):
     """(git の全体の引数, サブコマンド, その引数) か None。"""
-    for i, t in enumerate(tok):
-        if os.path.basename(t.lstrip("\\")) != "git":
-            continue
+    i = _git_at(tok)
+    if i is not None:
+        name = os.path.basename(tok[i].lstrip("\\"))
+        if name != "git":
+            return [], name[4:], D.until_sep(tok[i + 1:])
         j = i + 1
         while j < len(tok) and tok[j].startswith("-"):
             j += 2 if tok[j] in D.GIT_OPT_ARG else 1
@@ -252,10 +330,10 @@ def bypass(cmd):
     push, home, dirs, why = False, False, [], ""
     for seg in D.segments(cmd):
         tok = D.words(seg)
-        names = _assigns(tok)
+        names, stays = _env_changes(tok) if tok else ([], False)
         if any(n.startswith("GIT_CONFIG") for n in names):
             why = why or "GIT_CONFIG で始まる環境変数（git の設定を外から足し替える）"
-        home = home or any(n in ("HOME", "XDG_CONFIG_HOME") for n in names)
+        home = home or stays and any(n in ("HOME", "XDG_CONFIG_HOME") for n in names)
         if tok[:1] == ["cd"] and len(tok) > 1:
             dirs.append(tok[1])
         got = _git_sub(tok)
@@ -263,16 +341,20 @@ def bypass(cmd):
             continue
         opts, sub, args = got
         dirs += [opts[k + 1] for k, o in enumerate(opts[:-1]) if o == "-C"]
-        alias = any(re.match(r"alias\.%s=.*\bpush\b" % re.escape(sub), o) for o in opts) if sub else False
-        if sub in ("send-pack", "http-push"):
-            why = why or "%s（pre-push の hook を通らない送り方）" % sub
-        if any("core.hookspath" in o.lower() for o in opts) or (
-                sub == "config" and any("core.hookspath" in a.lower() for a in args) and not CONFIG_READ & set(args)
-                and (len(args) > 1)):
+        # 命令に書いた alias（-c alias.p=…・git config alias.p …）は、中の語も同じ物として見る
+        inner = re.findall(r"[^\s'\";=!]+", " ".join(a for a in opts if a.lower().startswith("alias.")))
+        if sub == "config" and any(a.lower().startswith("alias.") for a in args):
+            inner += re.findall(r"[^\s'\";=!]+", " ".join(args))
+        for n in NO_HOOK:
+            if sub == n or n in inner or "git-" + n in inner:
+                why = why or "%s（pre-push の hook を通らない送り方）" % n
+        if any("core.hookspath" in t.lower() for t in opts + inner) or (sub == "config" and (
+                any("core.hookspath" in a.lower() for a in args) and _config_writes(args)
+                or "core" in args and {"--remove-section", "--rename-section", "remove-section", "rename-section"} & set(args))):
             why = why or "core.hooksPath を変える（照らしの hook を外す）"
-        if sub == "push" or alias or sub.startswith(("$", "`")):
+        if sub == "push" or "push" in inner or "git-push" in inner or sub.startswith(("$", "`")):
             push = True
-            if any(SKIP_VERIFY.match(a) for a in args):
+            if any(SKIP_VERIFY.match(a) for a in args + inner):
                 why = why or "push の --no-verify（pre-push の照らしを飛ばす）"
     if push and home:
         why = why or "push と同じ命令で HOME を変える（全体の git の設定が読まれない）"
@@ -299,7 +381,8 @@ def _mcp_items(name, ti):
         if not isinstance(f, dict) or not isinstance(f.get("content"), str):
             raise Unreadable("書く file の中身を読めない形")
         out.append((str(f.get("path") or "（名なし）"), list(enumerate(f["content"].split("\n"), 1))))
-    return out + [("枝の名", [(1, str(ti.get("branch") or ""))])]
+    return out + [("枝の名", [(1, str(ti.get("branch") or ""))]),
+                  ("commit の説明", list(enumerate(str(ti.get("message") or "").split("\n"), 1)))]
 
 
 def check(data, vals):

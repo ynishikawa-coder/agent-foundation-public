@@ -48,7 +48,7 @@ def repo(win, tmp_path):
 
 
 def commit(env, repo, name, body, msg="足す"):
-    (repo / name).write_text(body, encoding="utf-8")
+    (repo / name).write_bytes(body.encode("utf-8"))
     git(env, repo, "add", "-A")
     git(env, repo, "commit", "-q", "-m", msg)
 
@@ -61,10 +61,10 @@ def hooks_dir(env):
     return os.path.join(env["HOME"], ".config", "agent-foundation", "git-hooks")
 
 
-def push(env, repo, branch="topic", url=URL, sha=None):
+def push(env, repo, branch="topic", url=URL, sha=None, remote="origin"):
     """置かれた pre-push を、git と同じ引数・標準入力で呼ぶ。"""
     sha = sha or git(env, repo, "rev-parse", "HEAD")
-    return subprocess.run([os.path.join(hooks_dir(env), "pre-push"), "origin", url], cwd=repo, env=env,
+    return subprocess.run([os.path.join(hooks_dir(env), "pre-push"), remote, url], cwd=repo, env=env,
                           input="refs/heads/x %s refs/heads/%s %s\n" % (sha, branch, ZERO), capture_output=True, text=True)
 
 
@@ -86,6 +86,8 @@ def test_当たりの無い_push_は通す(win, repo):
     ("%s.txt" % WORD, "空\n", "足す"),
     ("%s.txt" % WORD, "", "足す"),
     ("b.bin", "\0\n%s\n" % KEY, "足す"),
+    ("b.txt", "x\r%s\rz\n" % KEY, "足す"),
+    ("b.txt", "x\r%s\rz\n" % WORD, "足す"),
 ])
 def test_秘密か顧客の語が入った_commit_は止め_語と鍵を文に写さない(win, repo, name, body, msg):
     start(win)
@@ -153,6 +155,63 @@ def test_git_が読めない_commit_は止める(win, repo):
     assert r.returncode == 1 and "照らしができない" in r.stderr
 
 
+def test_注釈つき_tag_の説明を照らし_commit_でない物を指す_ref_は止める(win, repo):
+    start(win)
+    git(win, repo, "tag", "-a", "v1", "-m", "綺麗")
+    assert push(win, repo, sha=git(win, repo, "rev-parse", "v1")).returncode == 0
+    git(win, repo, "tag", "-a", "v2", "-m", "鍵 " + KEY)
+    git(win, repo, "tag", "-a", "v3", "-m", "tag を指す tag", "v2")
+    for name in ("v2", "v3"):
+        r = push(win, repo, sha=git(win, repo, "rev-parse", name))
+        assert r.returncode == 1 and "tag の説明" in r.stderr and KEY not in r.stderr
+    for name in ("HEAD:a.txt", "HEAD^{tree}"):
+        r = push(win, repo, sha=git(win, repo, "rev-parse", name))
+        assert r.returncode == 1 and "照らしができない" in r.stderr
+
+
+@pytest.mark.parametrize("key, value", [("log.showRoot", "false"), ("log.diffMerges", "off")])
+def test_git_の設定で照らしが空にならない(win, tmp_path, key, value):
+    start(win)
+    r = tmp_path / "other"
+    r.mkdir()
+    git(win, r, "init", "-q")
+    if key == "log.showRoot":
+        commit(win, r, "b.txt", KEY + "\n")
+    else:
+        commit(win, r, "a.txt", "はじめ\n")
+        git(win, r, "checkout", "-q", "-b", "side")
+        commit(win, r, "s.txt", "横\n")
+        git(win, r, "checkout", "-q", "-")
+        commit(win, r, "m.txt", "本線\n")
+        git(win, r, "merge", "-q", "--no-commit", "side")
+        commit(win, r, "b.txt", KEY + "\n")
+    git(win, r, "config", key, value)
+    assert push(win, r).returncode == 1
+
+
+def test_置き換えた_object_でなく_送る方を照らす(win, repo):
+    start(win)
+    commit(win, repo, "b.txt", KEY + "\n")
+    bad = git(win, repo, "rev-parse", "HEAD")
+    git(win, repo, "commit", "-q", "--amend", "-m", "綺麗な身代わり")
+    git(win, repo, "rm", "-q", "b.txt")
+    git(win, repo, "commit", "-q", "--amend", "--allow-empty", "-m", "綺麗な身代わり")
+    git(win, repo, "replace", bad, "HEAD")
+    assert push(win, repo, sha=bad).returncode == 1
+
+
+def test_URL_で打った_push_も_remote_に在る_commit_は照らさない(win, repo):
+    """壊れ: 直せない昔の commit で止まる。"""
+    start(win)
+    commit(win, repo, "b.txt", WORD + "\n")
+    git(win, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    commit(win, repo, "c.txt", "空\n")
+    assert push(win, repo, remote=URL).returncode == 1
+    git(win, repo, "remote", "add", "origin", URL)
+    r = push(win, repo, remote=URL)
+    assert r.returncode == 0, r.stderr
+
+
 def test_repo_自身の_hook_を呼び継ぐ(win, repo):
     start(win)
     own = repo / ".git" / "hooks"
@@ -189,6 +248,21 @@ def test_本物の_push_で_hook_が走る(win, repo, tmp_path):
     "bash -c 'git push --no-verify'",
     "git -c alias.p=push p --no-verify",
     "HOME=/tmp/x git push origin topic",
+    "HOME=/tmp/x bash -c 'git push origin topic'",
+    "export HOME=/tmp/x && git push origin topic",
+    "env -u HOME git push origin topic",
+    "env -i git push origin topic",
+    "unset HOME; git push origin topic",
+    "git -c alias.p='push --no-verify' p origin topic",
+    "git -c alias.p='!git push --no-verify' p origin topic",
+    "git -c alias.p='send-pack' p origin topic",
+    "git config alias.p 'push --no-verify'",
+    "git-push --no-verify origin topic",
+    "git-send-pack origin topic",
+    "env -u FOO GIT_CONFIG_COUNT=1 git push origin topic",
+    "env -u FOO HOME=/tmp/x git push origin topic",
+    "git config core.hooksPath get",
+    "git config --global --remove-section core",
 ])
 def test_hook_を飛ばす打ち方を止める(win, repo, cmd):
     assert "照らしを通らない" in why(win, bash(cmd, cwd=str(repo))), cmd
@@ -197,6 +271,11 @@ def test_hook_を飛ばす打ち方を止める(win, repo, cmd):
 @pytest.mark.parametrize("cmd", [
     "git push -u origin topic",
     "git config --get core.hooksPath",
+    "git config --show-origin core.hooksPath",
+    "git config --global core.hooksPath",
+    "HOME=/tmp/x npm test && git push origin topic",
+    "git -c alias.p=push p origin topic",
+    "git config alias.st status",
     "git commit --no-verify -m x",
     "git commit -m 'push の --no-verify と core.hooksPath=x の話'",
     "git log --oneline",
@@ -218,6 +297,7 @@ def test_repo_の設定が_hook_を外している所の_push_を止める(win, 
     ({"branch": "topic", "files": [{"path": "a", "content": "空"}]}, False),
     ({"branch": WORD, "files": [{"path": "a", "content": "空"}]}, True),
     ({"branch": "topic", "files": [{"path": "a"}]}, True),
+    ({"branch": "topic", "message": WORD + " の分", "files": [{"path": "a", "content": "空"}]}, True),
 ])
 def test_MCP_の_push_files_の中身を照らす(win, ti, hit):
     got = why(win, {"tool_name": "mcp__github__push_files", "session_id": "s1", "tool_input": ti})
