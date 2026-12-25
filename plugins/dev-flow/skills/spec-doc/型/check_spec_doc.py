@@ -382,10 +382,9 @@ def scan_pattern(check, label, patterns, note, doc_lines, docs, triaged, consume
             t = triage_for(triaged, check, doc, line, consumed)
             if t is None:
                 print(f"  ✗BLOCK 証跡欠落 [{base}:{i}] {snippet}")
-                print(f"         → 台帳へ追記(例): "
-                      f'{{"check":"{check}","doc":"{base}",'
-                      f'"match":"{line.strip()[:30]}",'
-                      f'"verdict":"ALLOW|BLOCK","reason":"…","by":"…","date":"YYYY-MM-DD"}}')
+                example = {"check": check, "doc": base, "match": line.strip()[:30],
+                           "verdict": "ALLOW|BLOCK", "reason": "…", "by": "…", "date": "YYYY-MM-DD"}
+                print("         → 台帳へ追記(例): " + json.dumps(example, ensure_ascii=False))
                 blocking += 1
             elif t.get("verdict") == "ALLOW":
                 consumed.add(id(t))
@@ -1221,6 +1220,9 @@ def check_decision_match_section(doc_lines, docs):
         t = ln.strip()
         if t.startswith("#"):
             break
+        if re.match(r"^[-*]\s*未照合", t):
+            print("  ℹ 未照合と明記されている（照合の口が在る repo なら封の入口 seal.py が止める）")
+            return 0
         if t.startswith("|") and not re.match(r"^\|[\s|:-]*\|$", t):
             cells = [c.strip() for c in t.strip("|").split("|")]
             if cells and cells[0] and not cells[0].startswith("決定（id"):
@@ -1330,23 +1332,147 @@ def validate_config(config_data):
     return errs
 
 
+# ── 15 §6（決定照合）の読み方。封の入口 seal.py もここから借りる（読み方が 2 つ在ると、封が「覆す」と読んで通した行を検査が見落とす）。
+_HEAD = re.compile(r"^(#{1,6})\s*(.*?)\s*#*\s*$")
+_SEC6 = re.compile(r"(?:§\s*6(?!\d)|^6[.．](?!\d)|決定照合)")
+_TABLE = re.compile(r"^\s*\|")
+_TABLE_SEP = re.compile(r"^\s*\|[\s:\-|]+\|?\s*$")
+_SEP = re.compile(r"→|->|:|：")
+_PAREN = re.compile(r"（[^（）]*）|\([^()]*\)")
+_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S")
+# 節の中で照合の行として読まない行（空行・見出し・注・区切り線）。これ以外の地の文は形の決まらない行。
+_NOTE = re.compile(r"^\s*(?:$|#|>|<!--.*-->\s*$|(?:-{3,}|\*{3,}|_{3,})\s*$)")
+
+
+class Section6Error(ValueError):
+    """§6 の見出しが 1 つに決まらない。"""
+
+
+def _cells(line):
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|"):
+        s = s[:-1]
+    return [c.strip() for c in s.split("|")]
+
+
+def section6(lines):
+    """§6 の節の中の行を (行番号, 行) で返す。節が無ければ None。当たる見出しが 2 つ以上なら止める。"""
+    heads = [(i, len(m.group(1)), m.group(2)) for i, ln in enumerate(lines)
+             if (m := _HEAD.match(ln))]
+    hits = [h for h in heads if _SEC6.search(h[2])]
+    if len(hits) > 1:
+        names = "、".join(f"{i + 1} 行目「{t}」" for i, _, t in hits)
+        raise Section6Error(f"§6（決定照合）に当たる見出しが 2 つ以上ある（{names}）＝どれを照らすか決まらない。"
+                    "§6 の見出しを 1 つにし、ほかの見出しから「§6」「6.」「決定照合」を外す")
+    if not hits:
+        return None
+    start, level, _ = hits[0]
+    end = next((i for i, lv, _ in heads if i > start and lv <= level), len(lines))
+    return [(j + 1, lines[j]) for j in range(start + 1, end)]
+
+
+def _after_last_sep(body):
+    """括弧の外の最後の区切り（→ -> : ：）の後ろ。括弧の中の区切り（「（理由: …）」）は見ない。"""
+    masked = _PAREN.sub(lambda m: "＿" * len(m.group(0)), body)
+    cut = 0
+    for m in _SEP.finditer(masked):
+        cut = m.end()
+    return body[cut:].strip()
+
+
+def rows_of(body):
+    """節の行を (行番号, 行の字, 扱いを見る字) の並びと、形の決まらない地の文の (行番号, 行) の並びにする。
+    表の見出しの行と区切りは除く。「扱い」の列が無い表の行は扱いを見る字を空にする（済みでない）。"""
+    out, loose, header, col = [], [], None, None
+    for no, ln in body:
+        if _TABLE.match(ln):
+            if _TABLE_SEP.match(ln):
+                continue
+            cells = _cells(ln)
+            if header is None:
+                header = cells
+                col = next((k for k, c in enumerate(cells) if "扱い" in c), None)
+                continue
+            look = cells[col] if col is not None and col < len(cells) else ""
+            out.append((no, ln.strip(), look))
+        else:
+            header = col = None
+            if _ITEM.match(ln):
+                item = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", ln)
+                out.append((no, ln.strip(), _after_last_sep(item)))
+            elif not _NOTE.match(ln):
+                loose.append((no, ln.strip()))
+    return out, loose
+
+
+# 「旧決定の差し替えは無い」と読む値の閉じた形: 語ちょうどだけ。理由や括弧が付いた値・空・読めない値は在る側へ倒す
+# （「なし（DEC-000 は廃止）」「（DEC-000）」を無いと読んで素通しした）。
+_NO_SUPERSEDES = {"なし", "無し", "無", "該当なし", "N/A", "None", "-", "—", "–"}
+_DECISION_ID_RE = re.compile(r"(?<![A-Za-z])[A-Z]+-\w*\d")
+# 「項目：値」の行（箇条・番号・印なし）。項目は短い名だけ（説明の文を項目と読まない）。
+_FIELD_RE = re.compile(r"^(?:(?:[-*+]|\d+[.)])\s+)?([^:：。>|]{1,40})[:：](.*)$")
+_SUPERSEDED_VALUE_RE = re.compile(r"^SUPERSEDED(?![A-Za-z])")
+_OVERTURN_RE = re.compile(r"^[`*\s]*覆す")
+
+
+def _names_superseded(value):
+    return value.strip("`*。 \t") not in _NO_SUPERSEDES
+
+
+def _line_supersedes(line):
+    t = line.strip()
+    if t.startswith("|"):
+        cells = _cells(t)
+        if _DECISION_ID_RE.search(t) and any(_SUPERSEDED_VALUE_RE.match(c.strip("`* ")) for c in cells):
+            return True
+        if "supersedes" in cells[0]:
+            return _names_superseded(cells[1] if len(cells) > 1 else "")
+    else:
+        field = _FIELD_RE.match(t)
+        if field and "supersedes" in field.group(1):
+            return _names_superseded(field.group(2))
+        if field and _SUPERSEDED_VALUE_RE.match(field.group(2).strip("`* ")):
+            return True
+        if t.startswith(">"):
+            return False
+    return bool(_DECISION_ID_RE.search(t) and re.search(r"supersedes(?!\s*の対象で(?:は)?ない)|を\s*`?supersede`?(?!s|\s*しない)", t))
+
+
+def has_superseded_decision(doc_lines):
+    """旧決定の差し替えが在れば最初の行の「file:行番号」、無ければ None。項目の名や説明文に語が在るだけでは立てない。立てるのは
+    ①`supersedes` の行（表・箇条）の値が「なし」ちょうどでない ②決定などの id が在る表の行か「項目：値」の値が SUPERSEDED
+    ③15 §6 の扱いが「覆す」（封と同じ読み方 rows_of） ④文が supersedes と決定の id を並べている。"""
+    for name, lines in doc_lines.items():
+        for no, line in enumerate(lines, 1):
+            if _line_supersedes(line):
+                return f"{name}:{no}"
+        if os.path.basename(name).startswith("15"):
+            try:
+                body = section6(lines) or []
+            except Section6Error:
+                return f"{name}（§6 の見出しが 2 つ以上）"
+            for no, _, look in rows_of(body)[0]:
+                if _OVERTURN_RE.match(look):
+                    return f"{name}:{no}"
+    return None
+
+
 def check_supersedes_config(doc_lines, config_has, config_findings, config_data):
     """U8b（--lock・MAJ-05 + MAJ-09 硬化）：15 台帳に supersedes（旧決定差し替え）が在るのに
     per-case config が無い or 空 config で意味検査を silent 迂回している → BLOCK。
     意味検査が不要なら findings 空 + 非空 _about（理由）を明示する（黙った空迂回は塞ぐ）。"""
-    has_supersedes = any(
-        "supersedes" in line
-        for lines in doc_lines.values()
-        for line in lines
-    )
-    if not has_supersedes:
+    where = has_superseded_decision(doc_lines)
+    if not where:
         return 0
     print(f"\n{'='*70}\n■ U8b_supersedes意味検査  [--lock]\n"
-          f"  注: 旧決定の差し替え(supersedes)が在る＝旧意味残存を per-case config で機械検査せよ\n{'-'*70}")
+          f"  注: 旧決定の差し替え(supersedes)が在る（{where}）＝旧意味残存を per-case config で機械検査せよ\n{'-'*70}")
     if not config_has:
         print("  ✗BLOCK supersedes が在るのに per-case config (_spec-check-config.json) が無い"
               "＝旧意味残存を機械検査していない。config を author するか、"
-              "不要なら findings 空 + _about に理由の config を置く。")
+              "不要なら findings 空 + _about に理由の config を置く。"
+              "\n    差し替えが無い案件で止まった時は、上の行を直す（supersedes の値は『なし』とだけ書き、理由や括弧を付けない）。")
         return 1
     # MAJ-09: findings 空なら _about waiver を必須にする（空 config `{"findings":[]}` の silent 迂回を塞ぐ）
     if not config_findings:

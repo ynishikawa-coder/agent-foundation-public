@@ -42,20 +42,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "lib"))
 import skill_values  # noqa: E402  値の表の 1 本の口（plugin の lib/＝土台の skill-values/ への symlink）
 
 BUNDLED = Path(__file__).resolve().parent / "型"   # 同梱の型
+sys.path.insert(0, str(BUNDLED))
+from check_spec_doc import Section6Error, rows_of, section6  # noqa: E402  §6 の読み方は検査と同じ 1 つ
 UNMATCHED = "未照合"
-_HEAD = re.compile(r"^(#{1,6})\s*(.*?)\s*#*\s*$")
-_SEC6 = re.compile(r"(?:§\s*6(?!\d)|^6[.．](?!\d)|決定照合)")
-_TABLE = re.compile(r"^\s*\|")
-_TABLE_SEP = re.compile(r"^\s*\|[\s:\-|]+\|?\s*$")
 # 扱いの閉じた形: 語ちょうど（覆すだけ ＝墓標へ を付けてよい）＋ 理由か根拠の括弧 1 つまで。ほかの字が付けば済みでない。
 _DONE = re.compile(r"^(?:直した|覆す(?:＝墓標へ)?|関係なし)(?:[（(](?:理由|根拠)\s*[:：]\s*([^（）()]+)[）)])?$")
 # 理由の中にこれが在れば、照合の中身が済んでいない印（「直した（理由: まだ未定）」）。
 _PENDING = re.compile(r"未定|未照合|まだ|聞く|保留|TBD|TODO", re.I)
-_SEP = re.compile(r"→|->|:|：")
-_PAREN = re.compile(r"（[^（）]*）|\([^()]*\)")
-_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S")
-# 節の中で照合の行として読まない行（空行・見出し・注・区切り線）。これ以外の地の文は形の決まらない行。
-_NOTE = re.compile(r"^\s*(?:$|#|>|<!--.*-->\s*$|(?:-{3,}|\*{3,}|_{3,})\s*$)")
 
 
 class Abort(Exception):
@@ -75,66 +68,6 @@ def load_values(root: Path | None, path: str | None) -> dict:
         raise Abort(str(e))
 
 
-def _cells(line: str) -> list[str]:
-    s = line.strip()
-    if s.startswith("|"):
-        s = s[1:]
-    if s.endswith("|"):
-        s = s[:-1]
-    return [c.strip() for c in s.split("|")]
-
-
-def section6(text: str) -> list[tuple[int, str]] | None:
-    """§6 の節の中の行を (行番号, 行) で返す。節が無ければ None。当たる見出しが 2 つ以上なら止める。"""
-    lines = text.splitlines()
-    heads = [(i, len(m.group(1)), m.group(2)) for i, ln in enumerate(lines)
-             if (m := _HEAD.match(ln))]
-    hits = [h for h in heads if _SEC6.search(h[2])]
-    if len(hits) > 1:
-        names = "、".join(f"{i + 1} 行目「{t}」" for i, _, t in hits)
-        raise Abort(f"§6（決定照合）に当たる見出しが 2 つ以上ある（{names}）＝どれを照らすか決まらない。"
-                    "§6 の見出しを 1 つにし、ほかの見出しから「§6」「6.」「決定照合」を外す")
-    if not hits:
-        return None
-    start, level, _ = hits[0]
-    end = next((i for i, lv, _ in heads if i > start and lv <= level), len(lines))
-    return [(j + 1, lines[j]) for j in range(start + 1, end)]
-
-
-def _after_last_sep(body: str) -> str:
-    """括弧の外の最後の区切り（→ -> : ：）の後ろ。括弧の中の区切り（「（理由: …）」）は見ない。"""
-    masked = _PAREN.sub(lambda m: "＿" * len(m.group(0)), body)
-    cut = 0
-    for m in _SEP.finditer(masked):
-        cut = m.end()
-    return body[cut:].strip()
-
-
-def rows_of(body: list[tuple[int, str]]) -> tuple[list[tuple[int, str, str]], list[tuple[int, str]]]:
-    """節の行を (行番号, 行の字, 扱いを見る字) の並びと、形の決まらない地の文の (行番号, 行) の並びにする。
-    表の見出しの行と区切りは除く。「扱い」の列が無い表の行は扱いを見る字を空にする（済みでない）。"""
-    out, loose, header, col = [], [], None, None
-    for no, ln in body:
-        if _TABLE.match(ln):
-            if _TABLE_SEP.match(ln):
-                continue
-            cells = _cells(ln)
-            if header is None:
-                header = cells
-                col = next((k for k, c in enumerate(cells) if "扱い" in c), None)
-                continue
-            look = cells[col] if col is not None and col < len(cells) else ""
-            out.append((no, ln.strip(), look))
-        else:
-            header = col = None
-            if _ITEM.match(ln):
-                item = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", ln)
-                out.append((no, ln.strip(), _after_last_sep(item)))
-            elif not _NOTE.match(ln):
-                loose.append((no, ln.strip()))
-    return out, loose
-
-
 def settled(look: str) -> bool:
     """扱いが閉じた形で、理由に未定の印が無い時だけ True。"""
     m = _DONE.match(look.strip())
@@ -149,7 +82,10 @@ def check_match(spec_dir: Path, values: dict) -> tuple[list[str], list[str]]:
     if len(files) > 1:
         return [f"15 の台帳が 2 つ以上ある（{', '.join(f.name for f in files)}）＝どれが正本か決まらない"], []
     f = files[0]
-    body = section6(f.read_text(encoding="utf-8"))
+    try:
+        body = section6(f.read_text(encoding="utf-8").splitlines())
+    except Section6Error as e:
+        raise Abort(str(e))
     if body is None:
         return [f"{f.name} に §6（決定照合）の節が無い"], []
     rows, loose = rows_of(body)

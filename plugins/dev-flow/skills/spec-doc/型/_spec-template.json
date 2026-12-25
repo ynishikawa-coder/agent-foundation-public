@@ -1,11 +1,11 @@
 {
   "kind": "template",
-  "template_version": "1.23",
+  "template_version": "1.26",
   "gate_version_min": "1.6",
   "files": {
-    "00_プロジェクト概要・読み方.md": "8bd35aea64375c70d9cd615a956766e4c02f09922f9ac6d60b86ec74d6fc8a11",
-    "01_憲法・絶対ルール.md": "50e3c65046476ac83ec34c868d5873b56f37eadbe7de37d73f24310cb3e6db9d",
-    "02_要件・なにを作るか.md": "1613a0a2c4f819d08f0529fde1657c23bea175cb41aefbc2466bfdf42410677a",
+    "00_プロジェクト概要・読み方.md": "8e5832f0477412e3e7fddea6625bae5eff31df1719ecee6db702f8ecb631c4ab",
+    "01_憲法・絶対ルール.md": "c86422834234e01de7733eb961d0fbb4f6a9433090fbaaca2ab2d00e2b811de4",
+    "02_要件・なにを作るか.md": "cfa47c16109e7c5c83ddbe66e2a02daf4994edd04c759e3c6f5cdd55c076367a",
     "03_ユーザー・権限・責任分界.md": "2280c7311ede11fbdbd4b0710007f5e640f000e7a94a824d1aeecfe7ddcfccd5",
     "04_業務フロー・ユーザーフロー.md": "089670779bcee1dc20875e9beb93a6b6d7f7c7d1515b343b1165936d8b601c78",
     "05_画面・画面遷移・UX原則.md": "184c40556fab1fd60787bdd3b516e148716eb0fbbbffdfe87f587406df058e8b",
@@ -14,17 +14,17 @@
     "08_データフロー・ファイルフロー.md": "a21823f60b17d771d16d2685878b278cbb782a53c13cdde28798d44c67b935c1",
     "09_システム構成・環境設計.md": "8c0be7bd4f2d42f438cfd72543a4e648577d3f9b00e5301a7dae27b0e2fcaf82",
     "10_AI抽出・判定仕様.md": "46efeb3accd3373a717b505f5f6d2299fb1d879b0af1d0d5d1449b89339c1444",
-    "11_非機能要件.md": "794c5b1d3d1d672c6d1d60d4df13a147937b96b9bb598959a171ce265a3cdb25",
+    "11_非機能要件.md": "b897c37ccaebe3b58d6c677bcfb4103bd4cd2b87959e12d4ea8d7135eab117ca",
     "12_リリース段階・PoC-MVP-本番定義.md": "f5bbf8b9871f29cea3ae97f0a9e15a884d821e1f07c37a0154920a45a9cb9e1d",
     "13_受入・段階.md": "b6bda04a11b7d72c82d4da309926603a8bc91f1cba2f0cae2fa697ef75e5e92e",
     "14_納品・導入・運用保守.md": "e3be1d49a100a169a342dca53876224e80e396cea3daf09a07affe34954cbf8c",
-    "15_意思決定・未確定・リスク台帳.md": "9cd22236598be62c3300d3134e82a3c532e9b3a4e274e164cb158d8a254fb6a9",
+    "15_意思決定・未確定・リスク台帳.md": "7d43854f1fe6e175880acb8d5dffb2e20b1be638430580e80f46fe9af9fe2d41",
     "16_実装設計.md": "47c2058a823aceb755b52112f3865ca6b7dcdcdc6e5408de7a9878cc38955e38",
     "17_要件トレーサビリティ表.md": "c89e5cd9157f33c540382376ece49d647e8fce4b97347827c0b28366dca776ab",
-    "18_実装タスク.md": "d60c9c2a5f4dd027763fa40b8a87fe651af327c669485a1b34e6b70ea8a29701",
+    "18_実装タスク.md": "3a5c0f820bbfe1bc412cdff64b50f7ae719bf34b8ce8f89c3515e085156a9aef",
     "_spec-check-config.schema.json": "ef4e0363d838e7a01fb5038f228d5c16122189ee2947d98931e04a1ca8cf121b",
-    "check_spec_doc.py": "433bb58778063556850037a8931e14efb0a14a272261adc77a6985dfc7237d33",
-    "gen_spec_case.py": "f0d456dd0f88526232a99944746fc78f219add649604014634e20b0af5e52fed",
+    "check_spec_doc.py": "11e2e03a8aea1d21e4b3cbcc1fec803678ac0571768a53e9e93b7eb1cfe4932b",
+    "gen_spec_case.py": "009d57abc7037b0577194ae033bfbdc03ffd5e95bce950bc49a5a467570948f4",
     "templates/Decision変更伝播表.md": "a482cbce5642c9e64da7448cbc81a3ef2781ddea4faaa9fb77067ee5dcda83c5",
     "templates/PoC_MVP_本番定義.md": "3720dfc8ef62e372f44c09357df9683077098cbfbc19afb6386e70267adbe181",
     "templates/受入条件_検査テンプレート.md": "3ca14064f40af1a4ce310e5a640f8491fb5f47db195644bae37ac8a473b7b510",
@@ -32,6 +32,6 @@
     "templates/設計書セルフレビュー_チェックリスト.md": "57aed30174b5f419673995ab2be46a222af08700da0ea4ee9522fe486d446efa",
     "型ルールブック.md": "bd6eb27b06f10eecd706a4288ea3c4f2db82a3c2e53f0b4b0afb4824ac8ec613"
   },
-  "manifest_hash": "412a4441cfb0c5d4bb8fd483aa38464568d28905dd7315a621a36f70328e26c2",
-  "stamped_at": "2026-12-25T22:33:20"
+  "manifest_hash": "109ab851dfbe4b4259d3a898c7a52a58a6e25021d50024cab929ab23718cfa64",
+  "stamped_at": "2026-12-25T23:58:45"
 }

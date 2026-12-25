@@ -31,7 +31,7 @@ repo ごとに違う値は、repo の根（`git rev-parse --show-toplevel`）の
 
 - **全体の絵の下・要件の合意の後段**。全体の絵（skill `big-picture`）で仕組みの姿に合意した後、その 1 つの箱（部品）の細部を書く。全体の絵が無い仕組みでも、絵が無い事を理由に止めない（設計の初めに描くなら big-picture）。要件の合意 = 何を作るか合意（要件カード `REQUIREMENTS.md`・`/hearing` などが在る時はそれ）。spec-doc = その要件を型に流し込んで設計書一式にする。要件カードがある案件は step1 でそれを土台に使う。
 - **この skill を回す窓はコピー/クラフト文言を書かない**（禁止事項）。設計書は「作る指示・意図・詳細・合格条件」まで。UI の具体コピーは各 specialist の 0→1 領域。
-- 画面の設計は表の `screen_design` の持ち場。05 は画面区画を参照する（画面の中身を設計書に二重に持たない）。
+- 画面の設計は表の `screen_design` の持ち場。05 は画面区画を参照する（画面の中身を設計書に二重に持たない）。画面区画がまだ無い repo では、これから置く path を書いて「まだ無い」と添える。
 
 ## 発火条件
 
@@ -58,7 +58,7 @@ repo ごとに違う値は、repo の根（`git rev-parse --show-toplevel`）の
    NN_*.md と `templates/` だけが案件へ入り、`_spec-instance.json`（生成 manifest＝これは案件という身元＋型の出自 version+hash）が書かれる。**gate 本体（check_spec_doc.py / 型ルールブック / _spec-template.json / test / schema）は案件に入らない**（唯一正本を canonical から参照実行＝gate 更新が drift しない）。型を素手でコピーして埋めると型モードが落とす（型を汚さない）。
 3. ファイル名・本文の `〔　〕` を案件名で置換。`（例：…）` の見本は埋めたら消す。**`_spec-instance.json` の `case` を実案件名へ置換**し、採用しない番号は `na_docs` に `{番号:"N/A 理由"}` で理由付き宣言（seal の生成 manifest 健全性で検査）。
 4. **右サイズを提示**（盲目的に全部作らない）: P0（`00/01/02/03/09/12/15` のうち案件に要るもの）から刻む。器・既存システムと重複する領域（認証・ホスティング等）は間引く。文書地図（型ルールブック §文書地図）に沿って、足りない番号は原因の台帳の行にする（行き先は足す段の窓）。
-5. **出自 manifest `_spec-input.json` を作る**（この設計書がどこから来たかを機械で残す・seal で必須）: 要件の合意（`/hearing` など）を経た案件は `{"provenance":"hearing","hearing":{"requirements_ref":"…/REQUIREMENTS.md","version_or_hash":"…","req_map":{"REQ-01":["02_…","15_…"]},"unmigrated":0}}`（要件カードの各 ID→反映先文書の対応表＋**未移送0件**）。owner が hearing 不要と判断した直接発火は `{"provenance":"direct_fire","direct_fire":{"waived_by":"owner","reason":"…"}}`。要件がカードから設計書へ落ちきったかを seal 時に gate が照合する（要件脱落の検知）。
+5. **出自 manifest `_spec-input.json` を作る**（この設計書がどこから来たかを機械で残す・seal で必須）: 要件の合意（`/hearing` など）を経た案件は `{"provenance":"hearing","hearing":{"requirements_ref":"…/REQUIREMENTS.md","version_or_hash":"…","req_map":{"REQ-01":["02_…","15_…"]},"unmigrated":0}}`（要件カードの各 ID→反映先文書の対応表＋**未移送0件**）。owner が hearing 不要と判断した直接発火は `{"provenance":"direct_fire","direct_fire":{"waived_by":"owner","reason":"…"}}`（`waived_by` は本当に判断した人。owner に聞いていない時は `owner` と書かず「AI（owner 未確認）」と書き、`reason` に聞けなかった訳を書く）。要件がカードから設計書へ落ちきったかを seal 時に gate が照合する（要件脱落の検知）。
 
 ## Step2 guided authoring（P0 から・各 step に機械チェックを噛ませる）
 
@@ -68,9 +68,9 @@ P0 を順に埋める。**各 step で規律の"自己点検してね"を実行 
 2. **01 憲法**: 真の不変のみ（人間が最終判断／未確認を丸めない／秘密直書き禁止／外部送信限定／本番データ非破壊）。実装方式・UI表現・経緯を混ぜない（**層分離**）。
 3. **02 業務要件**: 各 BUS を **1本2レジスタ**で書く ―「要はこれを作る（人間語1行）」→ すぐ下に「ID＋状態3軸＋Given/When/Then（AI語・測れる形）」を**隣接**。02 が最小 AC を持ち、詳細検査は 13。**禁止語を使わない**（測れない言葉は KPI か GWT に翻訳）。
 4. **12 段階 / 13 受入**: PoC/MVP/本番を分け、各段階に受入条件（GWT）。
-5. **15 台帳**: 未確定（UNKNOWN/PROVISIONAL）を本文から分離。決定は**状態3軸**（確からしさ6状態＋MoSCoW＋Production可否）。
+5. **15 台帳**: 未確定（UNKNOWN/PROVISIONAL）を本文から分離。決定は索引の**状態3軸**（証拠・ライフサイクル・伝播）を 1 列ずつ分けて書く。
 6. **17 トレーサビリティ**（実装フェーズ入り前）: 全 Must 要件を横断接続。Must の空欄は「N/A: 理由」で埋める（黙って空けない）。
-7. **per-case 意味検査 config を author**（案件に旧決定の変遷があるなら）: 決定台帳から `_spec-check-config.json` を起こす（schema/例 = `<型>/_spec-check-config.schema.json`）。旧文言の言い換え群を `dead` 正規表現に。**gate が config を実行時 schema 検証する**（必須キー `key/正解/dead/note`・`dead` 非空・正規表現の妥当性・未知キー禁止＝壊れた config は exit 2）。**15 台帳に `supersedes`（旧決定の差し替え）が在るのに config が無いと --lock で BLOCK**（旧意味残存を機械検査していない）＝意味検査が本当に不要なら `findings` 空 + `_about` に理由の config を置いて明示する。
+7. **per-case 意味検査 config を author**（差し替えた旧決定が在る案件だけ。無ければ要らない）: 決定台帳から `_spec-check-config.json` を起こす（schema/例 = `<型>/_spec-check-config.schema.json`）。旧文言の言い換え群を `dead` 正規表現に。**gate が config を実行時 schema 検証する**（必須キー `key/正解/dead/note`・`dead` 非空・正規表現の妥当性・未知キー禁止＝壊れた config は exit 2）。**差し替えた旧決定が在る（`supersedes` の値が「なし」だけでない・軸B が `SUPERSEDED`・15 §6 の扱いが「覆す」＝読み方は封と同じ）のに config が無いと --lock で BLOCK**（旧意味残存を機械検査していない）＝意味検査が本当に不要なら `findings` 空 + `_about` に理由の config を置いて明示する。
 
 8. **15 §6 決定照合**（seal の前・型の外の owner 決定との照合）: 表の `decision_match` に在ればその行を上から読んで従い（02 と 16 を連結して過去の決定と照合する口）、「ぶつかる」「Claude が読む」を 15 §6 に 1 行ずつ写し、各行に扱い（直した／覆す＝墓標へ／関係なし）を書く（表なら「扱い」の列）。覆すと決めた決定は、15 の台帳の `supersedes` に書き、旧決定を決定帳の墓標へ回す（古い道を残さず畳む＝核 §3。決定帳の置き場と書く口は表の `decision_match`）。**照合が済んでいなければ seal は止まる**（Step3 の入口 `seal.py`）: 扱いの無い行・§6 が無い／空・15 が無い。照合の口が無い repo では §6 に「未照合（照合の口なし）」と書けば知らせだけで通る。口が在るのに届かない時は「未照合」のままでは通らない＝届くまで封をしない（決められない食い違いはオーナーに聞く）。
 
