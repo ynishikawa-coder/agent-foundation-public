@@ -1,6 +1,6 @@
 {
   "kind": "template",
-  "template_version": "1.20",
+  "template_version": "1.22",
   "gate_version_min": "1.6",
   "files": {
     "00_プロジェクト概要・読み方.md": "8bd35aea64375c70d9cd615a956766e4c02f09922f9ac6d60b86ec74d6fc8a11",
@@ -22,8 +22,8 @@
     "16_実装設計.md": "47c2058a823aceb755b52112f3865ca6b7dcdcdc6e5408de7a9878cc38955e38",
     "17_要件トレーサビリティ表.md": "c89e5cd9157f33c540382376ece49d647e8fce4b97347827c0b28366dca776ab",
     "18_実装タスク.md": "d60c9c2a5f4dd027763fa40b8a87fe651af327c669485a1b34e6b70ea8a29701",
-    "_spec-check-config.schema.json": "1d3f86e9cf84e0597fce07e5793e41cc05140c0d1a5f8b4bebb013247ec10eba",
-    "check_spec_doc.py": "eefe22a701f75978f8c0fc6510133f3e4a899599cdf6d8ebbacbc9c7a9d6e490",
+    "_spec-check-config.schema.json": "cf7e7b1d8d0829d31040247788b5ee21da9d9e4580fab78910ab7bb7fb48a8d7",
+    "check_spec_doc.py": "433bb58778063556850037a8931e14efb0a14a272261adc77a6985dfc7237d33",
     "gen_spec_case.py": "f0d456dd0f88526232a99944746fc78f219add649604014634e20b0af5e52fed",
     "templates/Decision変更伝播表.md": "a482cbce5642c9e64da7448cbc81a3ef2781ddea4faaa9fb77067ee5dcda83c5",
     "templates/PoC_MVP_本番定義.md": "3720dfc8ef62e372f44c09357df9683077098cbfbc19afb6386e70267adbe181",
@@ -32,6 +32,6 @@
     "templates/設計書セルフレビュー_チェックリスト.md": "57aed30174b5f419673995ab2be46a222af08700da0ea4ee9522fe486d446efa",
     "型ルールブック.md": "bd6eb27b06f10eecd706a4288ea3c4f2db82a3c2e53f0b4b0afb4824ac8ec613"
   },
-  "manifest_hash": "a5f303604fb0b20a31f59d4e69bab8f9ec22b8ffa4d8497876012eb369ee5d1e",
-  "stamped_at": "2026-12-25T22:26:23"
+  "manifest_hash": "74d00fe6f219518534a8db9adb4bfa32a9f375353d364a613c0cd37b3c6c6de0",
+  "stamped_at": "2026-12-25T22:31:17"
 }

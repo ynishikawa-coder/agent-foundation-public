@@ -57,9 +57,9 @@ check_spec_doc.py — 設計書の型 universal fail-close ゲート（規律→
 
 ■ per-case config（案件ごとの意味検査・任意）:
    `_spec-check-config.json` = { "findings": [
-     { "key": "F1_旧保存方式",
-       "正解": "保存は Supabase 一方向同期(DEC-012)。『旧基盤 が真実源』は DEAD",
-       "dead": [ "旧基盤.{0,10}(真実源|正本|master)" ],
+     { "key": "F1_旧承認方式",
+       "正解": "備品申請の承認は画面で行う(DEC-001)。『紙で承認』は DEAD",
+       "dead": [ "紙.{0,10}(承認|押印)" ],
        "note": "更新ログの経緯記述は ALLOW／現行仕様として述べていれば BLOCK" } ] }
    config が有れば実行時に schema 検証する（必須キー/dead 非空/正規表現妥当性）。
    config が無い案件は universal checks だけ走る（semantic はスキップ・正直に告知）。
