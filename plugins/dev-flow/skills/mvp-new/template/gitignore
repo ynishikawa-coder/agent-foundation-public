@@ -1,0 +1,8 @@
+# 実データと鍵は入れない
+/raw/
+.env*
+!.env.example
+/build/
+node_modules/
+__pycache__/
+.DS_Store
