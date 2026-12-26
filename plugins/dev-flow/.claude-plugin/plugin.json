@@ -1,6 +1,6 @@
 {
   "name": "dev-flow",
-  "description": "開発の手順の道具（codex・design-mode・kenpin・public-repo・spec-doc・verify）。repo ごとの値は、その repo の根の config/skill-values.json に在る時だけ読む。",
+  "description": "開発の手順の道具（codex・design-mode・kenpin・mvp-move・mvp-new・public-repo・spec-doc・verify）。repo ごとの値は、その repo の根の config/skill-values.json に在る時だけ読む。",
   "author": {
     "name": "agent-foundation"
   }

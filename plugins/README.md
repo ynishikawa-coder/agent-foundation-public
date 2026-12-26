@@ -12,7 +12,7 @@
 | 名前 | 種類 | 持つ窓 | 状態 | 置き場 | 中身 |
 |---|---|---|---|---|---|
 | docs-kit | plugin | A3 | 出した | plugins/docs-kit/ | big-picture・blueprint・compose-message・make-deck・mindmap・pdf-read・qa-html・theory-mock |
-| dev-flow | plugin | A4 | 出した | plugins/dev-flow/ | codex・design-mode・kenpin・public-repo・spec-doc・verify |
+| dev-flow | plugin | A4 | 出した | plugins/dev-flow/ | codex・design-mode・kenpin・mvp-move・mvp-new・public-repo・spec-doc・verify |
 | checker | plugin | A4 | 出した | plugins/checker/ | review-pr |
 | guard | plugin | A5 | 出した | plugins/guard/ | — |
 | core | plugin | A2 | 出した | plugins/core/ | — |

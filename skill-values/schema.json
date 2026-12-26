@@ -135,6 +135,12 @@
         "design-mode": {
           "keys": {}
         },
+        "mvp-move": {
+          "keys": {}
+        },
+        "mvp-new": {
+          "keys": {}
+        },
         "public-repo": {
           "keys": {}
         },
