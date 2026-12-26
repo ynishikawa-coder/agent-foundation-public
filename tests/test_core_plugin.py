@@ -646,7 +646,7 @@ def test_核から細目へ移した物が細目に在る():
     saimoku = 細目の全文()
     assert "「ほぼ終わった」と書かない" in _節(saimoku, 7)
     s8 = _節(saimoku, 8)
-    assert "Javis は Notion と Drive" in s8 and "**またぐ連絡**" in s8
+    assert "製品をまたぐ事（予定・やる事・議事録・案件の一覧・repo の一覧）は Notion" in s8 and "本物の資料は Drive" in s8 and "**またぐ連絡**" in s8
     s4 = _節(saimoku, 4)
     assert "**聞く前に引く** — 問いを出す前に、各社の決定の記録と問いの表" in s4 and "問いと同じ言葉で引く" in s4, "振る舞いから移した「聞く前に引く」が細目 §4 から消えた"
     assert "Chrome への貼り付けは人の負担を減らせて許された時だけ" in s4
