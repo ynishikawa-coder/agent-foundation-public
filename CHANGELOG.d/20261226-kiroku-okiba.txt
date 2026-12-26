@@ -1,1 +1,1 @@
-- 直した: 細目 §8 の Javis の記録の置き場を、製品をまたぐ事だけ Notion・話と決めた事は試作・設計の repo・小さい直しの理由は製品の repo の PR・資料は Drive に分けた。細目 §3 の原因の台帳の Javis の置き場は、Notion から直す物が在る repo の GitHub の issue へ（土台の中だけ）
+- 直した: 細目 §8 の Javis の記録の置き場を、製品をまたぐ事だけ Notion・話と決めた事は試作・設計の repo・小さい直しの理由は製品の repo の PR・資料は Drive に分けた。細目 §3 の原因の台帳の Javis の置き場は、Notion から直す物が在る repo の GitHub の issue へ。値の表の `learning_record` が別の置き場を名指す repo は、その置き場のまま（使う側の手は要らない）。公開の repo の issue に書かない物と、big-picture の絵の置き場も合わせた
