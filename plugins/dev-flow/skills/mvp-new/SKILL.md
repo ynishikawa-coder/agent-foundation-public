@@ -30,7 +30,7 @@ description: 設計の repo か試作（MVP）の repo を非公開で作り、�
 2. 非公開で作る。作成の画面を出す道具（`offer_new_repository`）が在ればそれを使い、画面を出したらその番を終えて、作られた知らせを待つ（オーナーの手はボタンを 1 回押す事だけ）。道具が無ければ、その窓の説明に在る作り方に従う。どちらも無ければ `https://github.com/new?name=<名>&visibility=private` を渡す。
 3. 作られたら `add_repo`（access は push）で窓に付け、出た命令で clone する。付けられない時は `read_documentation` の `github.access` を読み、直す所を 1 つだけ頼む。
 4. `gh api repos/<owner>/<名>` で、非公開である事と既定の枝が `main` である事を確かめる。空で `main` が無ければ、何かを push する前に、GitHub の上で最初の file（README.md）を `main` に作ってもらう（最初に push した枝が既定になってしまうため）。
-5. 各社の repo の一覧に、役目を付けて 1 行足す（Javis は Notion の「リポジトリの一覧」の「種類」）。
+5. 各社の repo の一覧に、役目を付けて 1 行足す（Javis は Notion の「リポジトリの一覧」の「種類」に書き、案件につなぐ）。
 
 ## 2. 中身を置く
 
