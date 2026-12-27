@@ -28,8 +28,6 @@ def 台帳を指す(ln):
     ("plugins/dev-flow/skills/public-repo/SKILL.md", "歴史ごと公開してよいか"): "同上",
     ("plugins/dev-flow/skills/codex/SKILL.md", "ACCEPT/MODIFY/REJECT/DEFER"): "Codex 側の報告の札の名（行き先は同じ skill の §戻り が台帳と書く）",
     ("plugins/core/細目/05-返事の形.md", "AI がこの後やること＝"): "後で起こす手の名",
-    ("plugins/dev-flow/skills/mvp-new/template/common/docs/論点.md", "別の話は、別の設計にするか宿題へ回す"): "オーナーの新しい相談の行き先（直し残しではない）",
-    ("plugins/dev-flow/skills/mvp-new/template/design/CLAUDE.md", "別の話は、別の設計にするか宿題へ回す"): "同上",
     ("plugins/core/振る舞い.md", "**計画に逃げ場を書かない**"): "「後で」の逃げ場を書かない決まりそのもの",
 }
 
