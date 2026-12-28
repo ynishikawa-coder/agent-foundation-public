@@ -646,7 +646,7 @@ def test_核から細目へ移した物が細目に在る():
     saimoku = 細目の全文()
     assert "「ほぼ終わった」と書かない" in _節(saimoku, 7)
     s8 = _節(saimoku, 8)
-    assert "製品をまたぐ事（予定・タスク・議事録・案件・関係者・共通方針・repo の一覧）は Notion" in s8 and "本物の資料は Drive" in s8 and "**またぐ連絡**" in s8
+    assert "製品をまたぐ事（予定・タスク・議事録・案件・資料とメモ・関係者・チャットの部屋・共通方針・repo の一覧）は Notion" in s8 and "本物の資料は Drive" in s8 and "**またぐ連絡**" in s8
     for hyou in ["案件", "タスク", "議事録", "関係者", "共通方針", "リポジトリの一覧"]:
         assert f"  - **{hyou}** — " in s8, f"細目 §8 の Notion の表に無い: {hyou}"
     assert "各社の決定の記録に、欄 `意図｜決めた中身｜原文｜時刻｜決まりへ` で書く" in s8, "決定の表を使う会社の欄が消えた"
